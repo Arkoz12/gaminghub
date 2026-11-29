@@ -1,11 +1,15 @@
-"""Mon Gaming - tableau de bord Xbox (via OpenXBL, service non officiel).
+"""GamingHub multi-comptes.
 
-1. Installe les dépendances : pip install -r requirements.txt
-2. Configure DATABASE_URL, APP_SECRET_KEY et ENCRYPTION_KEY dans les variables d’environnement.
-3. Lance python app.py puis crée ton compte depuis la page de connexion.
-4. Chaque compte possède ses propres données et sa propre clé OpenXBL chiffrée.
-5. Pour Vercel, configure une base PostgreSQL persistante et les mêmes variables dans le projet.
+- Chaque visiteur crée son compte depuis la page de connexion.
+- Chaque compte possède ses données, sa configuration réseau et sa clé OpenXBL.
+- Les mots de passe sont hachés et les clés OpenXBL sont chiffrées en base.
+- Le secret serveur est conservé dans APP_SECRET_KEY (.env) ou server_secret.key.
+
+Installation : pip install -r requirements.txt
+Lancement local : python app.py
+Accès réseau local : python app.py --lan
 """
+import hmac
 import ipaddress
 import json
 import os
@@ -13,6 +17,11 @@ import platform
 import re
 import shutil
 import socket
+import struct
+import sqlite3
+import hashlib
+import base64
+from functools import wraps
 import subprocess
 import sys
 import threading
@@ -21,12 +30,11 @@ import urllib.parse
 from html.parser import HTMLParser
 
 import requests
-from cryptography.fernet import Fernet, InvalidToken
-from flask import Flask, Response, abort, jsonify, request, session, redirect
-from sqlalchemy import (
-    MetaData, Table, Column, Integer, String, Text, create_engine, select, update
-)
+from flask import Flask, Response, abort, jsonify, request, session, g, has_request_context
 from werkzeug.security import generate_password_hash, check_password_hash
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography import x509
+from cryptography.x509.oid import NameOID
 
 BASE = "https://xbl.io/api/v2/"
 ALLOWED = ("account", "achievements", "dvr/screenshots", "dvr/gameclips", "presence")
@@ -36,281 +44,159 @@ CACHE = {}
 
 def load_env():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
+
 
 load_env()
 app = Flask(__name__)
-APP_SECRET = os.environ.get("APP_SECRET_KEY", "")
-app.config.update(
-    SECRET_KEY=APP_SECRET,
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=os.environ.get("VERCEL", "") == "1",
-    PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 30,
-)
-
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
-ENCRYPTION_KEY = os.environ.get("ENCRYPTION_KEY", "")
-_db_engine = None
-_db_ready = False
-_meta = MetaData()
-users = Table(
-    "gaminghub_users", _meta,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("username", String(40), nullable=False, unique=True),
-    Column("email", String(254), nullable=False, unique=True),
-    Column("password_hash", Text, nullable=False),
-    Column("xbl_key_enc", Text, nullable=True),
-    Column("created_at", String(32), nullable=False),
-)
-user_data = Table(
-    "gaminghub_user_data", _meta,
-    Column("user_id", Integer, primary_key=True),
-    Column("payload", Text, nullable=False),
-)
-user_settings = Table(
-    "gaminghub_user_settings", _meta,
-    Column("user_id", Integer, primary_key=True),
-    Column("net_config", Text, nullable=False, default="{}"),
-    Column("playtime", Text, nullable=False, default='{"t":{},"now":""}'),
-    Column("events", Text, nullable=False, default="[]"),
-)
-
-def db_engine():
-    global _db_engine, _db_ready
-    if not APP_SECRET:
-        raise RuntimeError("APP_SECRET_KEY n’est pas configurée.")
-    if not DATABASE_URL:
-        raise RuntimeError("Base de données non configurée : ajoute DATABASE_URL dans les variables d’environnement.")
-    if _db_engine is None:
-        url = DATABASE_URL
-        if url.startswith("postgres://"):
-            url = "postgresql://" + url[len("postgres://"):]
-        _db_engine = create_engine(url, pool_pre_ping=True, pool_recycle=300)
-    if not _db_ready:
-        _meta.create_all(_db_engine)
-        _db_ready = True
-    return _db_engine
-
-def cipher():
-    if not ENCRYPTION_KEY:
-        raise RuntimeError("ENCRYPTION_KEY n’est pas configurée.")
+APP_SECRET = os.environ.get("APP_SECRET_KEY") or os.environ.get("SECRET_KEY")
+if not APP_SECRET:
+    # Secret local stable, indépendant des comptes et des clés OpenXBL des utilisateurs.
+    secret_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "server_secret.key")
     try:
-        return Fernet(ENCRYPTION_KEY.encode("ascii"))
-    except Exception as exc:
-        raise RuntimeError("ENCRYPTION_KEY invalide : génère une clé Fernet et conserve-la secrète.") from exc
+        with open(secret_path, "rb") as _f:
+            APP_SECRET = _f.read().decode("utf-8")
+    except OSError:
+        APP_SECRET = base64.urlsafe_b64encode(os.urandom(48)).decode("ascii")
+        with open(secret_path, "w", encoding="utf-8") as _f:
+            _f.write(APP_SECRET)
+app.config.update(SECRET_KEY=APP_SECRET, SESSION_COOKIE_HTTPONLY=True,
+                  SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1")
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB_FILE = os.environ.get("DATABASE_PATH", os.path.join(HERE, "gaminghub_users.sqlite3"))
+_KEY = base64.urlsafe_b64encode(hashlib.sha256(APP_SECRET.encode("utf-8")).digest())
+_CIPHER = Fernet(_KEY)
 
-def encrypt_key(value):
-    return cipher().encrypt(value.encode("utf-8")).decode("ascii")
+def db():
+    con = sqlite3.connect(DB_FILE, timeout=20)
+    con.row_factory = sqlite3.Row
+    return con
 
-def decrypt_key(value):
-    if not value:
-        return ""
-    try:
-        return cipher().decrypt(value.encode("ascii")).decode("utf-8")
-    except (InvalidToken, ValueError):
-        raise RuntimeError("Impossible de déchiffrer la clé OpenXBL : vérifie ENCRYPTION_KEY.")
+def init_db():
+    with db() as con:
+        con.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, xbl_key TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+init_db()
 
 def current_user_id():
-    return session.get("user_id")
+    return session.get("user_id") if has_request_context() else None
 
-def current_user():
+def user_file(path):
     uid = current_user_id()
     if not uid:
-        return None
-    with db_engine().connect() as conn:
-        return conn.execute(select(users).where(users.c.id == uid)).mappings().first()
+        return path
+    name = os.path.basename(path)
+    folder = os.path.join(HERE, "users_data", str(uid))
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, name)
 
-def get_user_settings(uid):
-    with db_engine().begin() as conn:
-        row = conn.execute(select(user_settings).where(user_settings.c.user_id == uid)).mappings().first()
-        if row:
-            return dict(row)
-        defaults = {
-            "user_id": uid, "net_config": "{}", "playtime": '{"t":{},"now":""}', "events": "[]"
-        }
-        conn.execute(user_settings.insert().values(**defaults))
-        return defaults
-
-def save_user_setting(uid, field, value):
-    if field not in ("net_config", "playtime", "events"):
-        raise ValueError("Paramètre invalide")
-    get_user_settings(uid)
-    with db_engine().begin() as conn:
-        conn.execute(update(user_settings).where(user_settings.c.user_id == uid).values(**{field: json.dumps(value, ensure_ascii=False)}))
-
-PUBLIC_PATHS = {
-    "/", "/auth", "/api/auth/register", "/api/auth/login",
-    "/api/auth/me", "/health", "/manifest.webmanifest", "/icon.svg"
-}
+def get_user_key():
+    uid = current_user_id()
+    if not uid:
+        return ""
+    with db() as con:
+        row = con.execute("SELECT xbl_key FROM users WHERE id=?", (uid,)).fetchone()
+    if not row or not row["xbl_key"]:
+        return ""
+    try:
+        return _CIPHER.decrypt(row["xbl_key"].encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return ""
 
 @app.before_request
 def guard():
-    if request.path in PUBLIC_PATHS:
+    if request.path in ("/", "/manifest.webmanifest", "/icon.svg") or request.path.startswith("/api/auth/"):
         return None
-    if request.path.startswith("/api/auth/"):
-        if request.path == "/api/auth/logout" and current_user_id():
-            return None
-        if request.path == "/api/auth/xbl-key" and current_user_id():
-            return None
-        return jsonify(error="Connexion requise."), 401
-    if not current_user_id():
-        if request.path.startswith("/api/"):
-            return jsonify(error="Connexion requise."), 401
-        return redirect("/auth")
-    return None
-
-@app.errorhandler(RuntimeError)
-def config_error(error):
-    return jsonify(error=str(error)), 503
-
-@app.route("/health")
-def health():
-    try:
-        db_engine()
-        return jsonify(ok=True, database=True)
-    except Exception as exc:
-        return jsonify(ok=False, error=str(exc)), 503
-
-@app.route("/auth")
-def auth_page():
-    if current_user_id():
-        return redirect("/")
-    return Response(AUTH_PAGE, mimetype="text/html")
+    if not session.get("user_id"):
+        return jsonify(error="Connexion requise"), 401
 
 @app.route("/api/auth/register", methods=["POST"])
-def register():
+def auth_register():
     body = request.get_json(silent=True) or {}
     username = str(body.get("username", "")).strip()
-    email = str(body.get("email", "")).strip().lower()
     password = str(body.get("password", ""))
-    xbl_key = str(body.get("xbl_key", "")).strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{3,24}", username):
-        return jsonify(error="Le pseudo doit contenir 3 à 24 caractères : lettres, chiffres, _ ou -."), 400
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        return jsonify(error="Adresse e-mail invalide."), 400
-    if len(password) < 10:
-        return jsonify(error="Le mot de passe doit contenir au moins 10 caractères."), 400
-    if len(password) > 200:
-        return jsonify(error="Mot de passe trop long."), 400
-    encrypted = None
-    if xbl_key:
-        try:
-            check = requests.get(
-                BASE + "account",
-                headers={"X-Authorization": xbl_key, "Accept": "application/json"},
-                timeout=15,
-            )
-        except requests.RequestException:
-            return jsonify(error="OpenXBL est momentanément inaccessible. Réessaie."), 502
-        if check.status_code != 200:
-            return jsonify(error="Clé OpenXBL refusée. Vérifie-la dans ton tableau de bord OpenXBL."), 400
-        encrypted = encrypt_key(xbl_key)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", username):
+        return jsonify(error="Identifiant : 3 à 30 caractères (lettres, chiffres, . _ -)."), 400
+    if len(password) < 10 or len(password) > 200:
+        return jsonify(error="Choisis un mot de passe de 10 caractères minimum."), 400
     try:
-        with db_engine().begin() as conn:
-            result = conn.execute(users.insert().values(
-                username=username,
-                email=email,
-                password_hash=generate_password_hash(password),
-                xbl_key_enc=encrypted,
-                created_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            ))
-            uid = result.inserted_primary_key[0]
-            conn.execute(user_data.insert().values(user_id=uid, payload="{}"))
-            conn.execute(user_settings.insert().values(
-                user_id=uid, net_config="{}", playtime='{"t":{},"now":""}', events="[]"
-            ))
-    except Exception as exc:
-        msg = str(exc).lower()
-        if "unique" in msg or "duplicate" in msg:
-            return jsonify(error="Ce pseudo ou cette adresse e-mail est déjà utilisé."), 409
-        raise
-    session.clear()
-    session["user_id"] = uid
-    session.permanent = True
+        with db() as con:
+            cur = con.execute("INSERT INTO users(username,password_hash) VALUES(?,?)",
+                              (username, generate_password_hash(password)))
+            uid = cur.lastrowid
+    except sqlite3.IntegrityError:
+        return jsonify(error="Cet identifiant est déjà utilisé."), 409
+    session.clear(); session["user_id"] = uid; session["username"] = username
     return jsonify(ok=True, username=username)
 
 @app.route("/api/auth/login", methods=["POST"])
-def login():
+def auth_login():
     body = request.get_json(silent=True) or {}
-    identity = str(body.get("identity", "")).strip().lower()
+    username = str(body.get("username", "")).strip()
     password = str(body.get("password", ""))
-    with db_engine().connect() as conn:
-        user = conn.execute(
-            select(users).where((users.c.email == identity) | (users.c.username == identity))
-        ).mappings().first()
-    if not user or not check_password_hash(user["password_hash"], password):
-        return jsonify(error="Identifiants incorrects."), 401
-    session.clear()
-    session["user_id"] = user["id"]
-    session.permanent = True
-    return jsonify(ok=True, username=user["username"])
+    with db() as con:
+        row = con.execute("SELECT id,username,password_hash FROM users WHERE username=?", (username,)).fetchone()
+    if not row or not check_password_hash(row["password_hash"], password):
+        return jsonify(error="Identifiant ou mot de passe incorrect."), 401
+    session.clear(); session["user_id"] = row["id"]; session["username"] = row["username"]
+    return jsonify(ok=True, username=row["username"])
 
 @app.route("/api/auth/me")
 def auth_me():
-    if not current_user_id():
+    if not session.get("user_id"):
         return jsonify(authenticated=False)
-    user = current_user()
-    if not user:
-        session.clear()
-        return jsonify(authenticated=False)
-    return jsonify(authenticated=True, username=user["username"], xbox_connected=bool(user["xbl_key_enc"]))
+    return jsonify(authenticated=True, username=session.get("username", ""))
 
 @app.route("/api/auth/logout", methods=["POST"])
-def logout():
+def auth_logout():
     session.clear()
     return jsonify(ok=True)
 
-@app.route("/api/auth/xbl-key", methods=["POST", "DELETE"])
-def update_xbl_key():
-    user = current_user()
-    if not user:
-        return jsonify(error="Connexion requise."), 401
-    if request.method == "DELETE":
-        encrypted = None
-    else:
-        key = str((request.get_json(silent=True) or {}).get("xbl_key", "")).strip()
-        if not key:
-            return jsonify(error="Saisis une clé OpenXBL."), 400
-        try:
-            check = requests.get(BASE + "account", headers={"X-Authorization": key, "Accept": "application/json"}, timeout=15)
-        except requests.RequestException:
-            return jsonify(error="OpenXBL est momentanément inaccessible."), 502
-        if check.status_code != 200:
-            return jsonify(error="Clé OpenXBL invalide."), 400
-        encrypted = encrypt_key(key)
-    with db_engine().begin() as conn:
-        conn.execute(update(users).where(users.c.id == user["id"]).values(xbl_key_enc=encrypted))
-    return jsonify(ok=True, xbox_connected=bool(encrypted))
+@app.route("/api/settings/xbl", methods=["GET", "POST"])
+def settings_xbl():
+    uid = session["user_id"]
+    if request.method == "POST":
+        key = str((request.get_json(silent=True) or {}).get("key", "")).strip()
+        if len(key) > 500:
+            return jsonify(error="Clé trop longue."), 400
+        encrypted = _CIPHER.encrypt(key.encode("utf-8")).decode("ascii") if key else ""
+        with db() as con:
+            con.execute("UPDATE users SET xbl_key=? WHERE id=?", (encrypted, uid))
+        return jsonify(ok=True, configured=bool(key))
+    return jsonify(configured=bool(get_user_key()))
+
 
 @app.route("/api/xbl/<path:p>")
 def xbl(p):
+    key = get_user_key()
+    if not key:
+        return jsonify(error="Ajoute ta propre clé OpenXBL dans les paramètres de ton compte."), 400
     if ".." in p or p not in ALLOWED:
         abort(404)
-    user = current_user()
-    key = decrypt_key(user["xbl_key_enc"] if user else "")
-    if not key:
-        return jsonify(error="Aucune clé OpenXBL associée à ce compte. Ajoute-la dans Compte."), 400
-    cache_key = (current_user_id(), p)
+    cache_key = (session.get("user_id"), p)
     hit = CACHE.get(cache_key)
     if hit and not request.args.get("fresh") and time.time() - hit[0] < TTL:
         return Response(hit[1], 200, mimetype="application/json")
     try:
-        r = requests.get(BASE + p, headers={"X-Authorization": key, "Accept": "application/json"}, timeout=20)
-    except requests.RequestException as exc:
-        return jsonify(error="Réseau : " + str(exc)), 502
+        r = requests.get(
+            BASE + p,
+            headers={"X-Authorization": key, "Accept": "application/json"},
+            timeout=20,
+        )
+    except requests.RequestException as e:
+        return jsonify(error="Réseau : " + str(e)), 502
     if r.status_code == 200:
         CACHE[cache_key] = (time.time(), r.content)
     return Response(r.content, r.status_code, mimetype="application/json")
 
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+
 DATA_FILE = os.path.join(HERE, "data.json")
 NET_FILE = os.path.join(HERE, "net.json")
 HOST_RE = re.compile(r"^[A-Za-z0-9.\-]{1,100}$")
@@ -321,6 +207,7 @@ app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 
 
 def read_json(path, default):
+    path = user_file(path)
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -329,6 +216,8 @@ def read_json(path, default):
 
 
 def write_json(path, obj):
+    path = user_file(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     if os.path.exists(path):
         shutil.copyfile(path, path + ".bak")
     tmp = path + ".tmp"
@@ -338,43 +227,32 @@ def write_json(path, obj):
 
 
 def daily_backup():
-    d = os.path.join(HERE, "backups")
+    data_path = user_file(DATA_FILE)
+    d = os.path.join(os.path.dirname(data_path), "backups")
     os.makedirs(d, exist_ok=True)
-    shutil.copyfile(DATA_FILE, os.path.join(d, "data-%s.json" % time.strftime("%Y%m%d")))
+    if os.path.exists(data_path):
+        shutil.copyfile(data_path, os.path.join(d, "data-%s.json" % time.strftime("%Y%m%d")))
     for old in sorted(os.listdir(d))[:-14]:
         os.remove(os.path.join(d, old))
 
 
 @app.route("/api/backup")
 def backup():
-    uid = current_user_id()
-    with db_engine().connect() as conn:
-        row = conn.execute(select(user_data.c.payload).where(user_data.c.user_id == uid)).first()
-    body = row[0] if row else "{}"
+    body = json.dumps(read_json(DATA_FILE, {}), ensure_ascii=False, indent=1)
     return Response(body, mimetype="application/json",
-                    headers={"Content-Disposition": "attachment; filename=gaminghub-backup.json"})
+                    headers={"Content-Disposition": "attachment; filename=mon-gaming-%s.json" % time.strftime("%Y%m%d")})
+
 
 @app.route("/api/data", methods=["GET", "POST"])
 def data():
-    uid = current_user_id()
     if request.method == "POST":
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
             return jsonify(error="JSON invalide"), 400
-        encoded = json.dumps(payload, ensure_ascii=False)
-        with db_engine().begin() as conn:
-            exists = conn.execute(select(user_data.c.user_id).where(user_data.c.user_id == uid)).first()
-            if exists:
-                conn.execute(update(user_data).where(user_data.c.user_id == uid).values(payload=encoded))
-            else:
-                conn.execute(user_data.insert().values(user_id=uid, payload=encoded))
+        write_json(DATA_FILE, d)
+        daily_backup()
         return jsonify(ok=True)
-    with db_engine().connect() as conn:
-        row = conn.execute(select(user_data.c.payload).where(user_data.c.user_id == uid)).first()
-    try:
-        return Response(row[0] if row else "{}", mimetype="application/json")
-    except Exception:
-        return jsonify({})
+    return jsonify(read_json(DATA_FILE, {}))
 
 
 def targets():
@@ -416,8 +294,7 @@ def log_event(name, v):
 
 @app.route("/api/net/events")
 def net_events():
-    settings = get_user_settings(current_user_id())
-    return jsonify(json.loads(settings["events"] or "[]"))
+    return jsonify(read_json(EVENTS_FILE, []))
 
 
 def monitor():
@@ -454,18 +331,18 @@ def net():
 
 @app.route("/api/net/config", methods=["GET", "POST"])
 def net_config():
-    uid = current_user_id()
     if request.method == "POST":
-        body = request.get_json(silent=True) or {}
-        c = (body.get("console") or "").strip()
+        c = ((request.get_json(silent=True) or {}).get("console") or "").strip()
         if c and not HOST_RE.match(c):
             return jsonify(error="Adresse invalide"), 400
+        body = request.get_json(silent=True) or {}
         lid = (body.get("liveid") or "").strip()
         if lid and not re.match(r"^[A-Za-z0-9]{1,32}$", lid):
             return jsonify(error="ID invalide"), 400
-        save_user_setting(uid, "net_config", {"console": c, "liveid": lid})
-    settings = get_user_settings(uid)
-    return jsonify(json.loads(settings["net_config"] or "{}"))
+        previous = read_json(NET_FILE, {})
+        write_json(NET_FILE, {"console": c, "liveid": lid or previous.get("liveid", ""),
+                              "name": previous.get("name", "Xbox")})
+    return jsonify(read_json(NET_FILE, {}))
 
 
 
@@ -687,35 +564,127 @@ TIME_FILE = os.path.join(HERE, "time.json")
 IGNORE = {"home", "accueil", "xbox home", "écran d'accueil"}
 
 
+def _read_sg_string(buf, pos):
+    """Lit une SGString SmartGlass (longueur uint16, texte, terminateur nul)."""
+    if pos + 2 > len(buf):
+        raise ValueError("Champ SmartGlass incomplet")
+    size = struct.unpack_from(">H", buf, pos)[0]
+    pos += 2
+    if size > 4096 or pos + size > len(buf):
+        raise ValueError("Longueur SmartGlass invalide")
+    value = buf[pos:pos + size].decode("utf-8", "replace").rstrip("\x00")
+    pos += size
+    if pos < len(buf) and buf[pos] == 0:
+        pos += 1
+    return value, pos
+
+
+def _parse_smartglass_discovery(packet, address):
+    """Extrait le nom et le Live ID du certificat X.509 de la réponse DD01."""
+    if len(packet) < 14 or packet[:2] != b"\xdd\x01":
+        return None
+    # Les réponses Discovery sont des SimpleMessage sans charge utile chiffrée.
+    payload = packet[6:]
+    try:
+        # Le champ ConsoleName commence à l’offset 8 : 4 octets de flags,
+        # 2 octets de type et 2 octets réservés.
+        pos = 8
+        name, pos = _read_sg_string(payload, pos)
+        _uuid, pos = _read_sg_string(payload, pos)
+        if pos + 6 > len(payload):
+            return None
+        pos += 4  # Last Error
+        cert_len = struct.unpack_from(">H", payload, pos)[0]
+        pos += 2
+        cert_bytes = payload[pos:pos + cert_len]
+        if not cert_bytes or len(cert_bytes) != cert_len:
+            return None
+        cert = x509.load_der_x509_certificate(cert_bytes)
+        live_id = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        live_id = live_id.strip()
+        if not re.fullmatch(r"[A-Za-z0-9]{1,32}", live_id):
+            return None
+        return {"console": address, "name": name or "Xbox", "liveid": live_id}
+    except Exception:
+        return None
+
+
+@app.route("/api/console/discover", methods=["POST"])
+def console_discover():
+    """Découvre une Xbox allumée sur le LAN et mémorise son Live ID automatiquement."""
+    body = request.get_json(silent=True) or {}
+    target = (body.get("console") or read_json(NET_FILE, {}).get("console") or "").strip()
+    if target:
+        try:
+            if not ipaddress.ip_address(target).is_private:
+                return jsonify(error="L’adresse doit être une IP privée du réseau local."), 400
+        except ValueError:
+            return jsonify(error="Adresse IP invalide."), 400
+    # SmartGlass Discovery Request (DD00), client type Windows Desktop, versions 0 à 2.
+    payload = struct.pack(">IHHH", 0, 3, 0, 2)
+    packet = struct.pack(">HHH", 0xDD00, len(payload), 0) + payload
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    found = None
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.settimeout(0.35)
+        destinations = [("255.255.255.255", 5050), ("239.255.255.250", 5050)]
+        if target:
+            destinations.append((target, 5050))
+        for dest in destinations:
+            try:
+                sock.sendto(packet, dest)
+            except OSError:
+                pass
+        deadline = time.time() + 2.8
+        while time.time() < deadline:
+            try:
+                data, peer = sock.recvfrom(8192)
+            except socket.timeout:
+                continue
+            result = _parse_smartglass_discovery(data, peer[0])
+            if result and (not target or result["console"] == target):
+                found = result
+                break
+    except OSError as e:
+        return jsonify(error="Découverte réseau impossible : " + str(e)), 502
+    finally:
+        sock.close()
+    if not found:
+        return jsonify(error="Aucune Xbox détectée. Vérifie qu’elle est allumée, que SmartGlass est autorisé et que ton appareil est sur le même Wi-Fi/réseau."), 404
+    write_json(NET_FILE, {"console": found["console"], "liveid": found["liveid"], "name": found["name"]})
+    return jsonify(ok=True, console=found["console"], name=found["name"], configured=True)
+
+
 @app.route("/api/console/on", methods=["POST"])
 def console_on():
-    settings = get_user_settings(current_user_id())
-    c = json.loads(settings["net_config"] or "{}")
+    c = read_json(NET_FILE, {})
     ip, lid = c.get("console", ""), c.get("liveid", "")
     try:
         private = ipaddress.ip_address(ip).is_private
     except ValueError:
         private = False
     if not ip or not lid or not private:
-        return jsonify(error="Renseigne l’IP locale et l’ID Live de la console, puis Enregistrer."), 400
-    payload = b"\x00" + bytes([len(lid)]) + lid.encode() + b"\x00"
-    pkt = b"\xdd\x02\x00" + bytes([len(payload)]) + b"\x00\x00" + payload
+        return jsonify(error="Détecte d’abord ta Xbox lorsqu’elle est allumée, depuis le même réseau local."), 400
+    # Power On Request DD02 : SGString = uint16 longueur + Live ID + zéro final.
+    live_bytes = lid.encode("ascii")
+    payload = struct.pack(">H", len(live_bytes)) + live_bytes + b"\x00"
+    pkt = struct.pack(">HHH", 0xDD02, len(payload), 0) + payload
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         for _ in range(5):
             sock.sendto(pkt, (ip, 5050))
-            time.sleep(0.4)
+            time.sleep(0.35)
     except OSError as e:
-        return jsonify(error=str(e)), 502
+        return jsonify(error="Envoi impossible : " + str(e)), 502
     finally:
         sock.close()
-    return jsonify(ok=True)
+    return jsonify(ok=True, message="Commande SmartGlass envoyée à " + c.get("name", "ta Xbox"))
 
 
 @app.route("/api/playtime")
 def playtime():
-    settings = get_user_settings(current_user_id())
-    return jsonify(json.loads(settings["playtime"] or '{"t":{},"now":""}'))
+    return jsonify(read_json(TIME_FILE, {"t": {}, "now": ""}))
 
 
 def titles_in(o, me, out):
@@ -732,38 +701,52 @@ def titles_in(o, me, out):
 
 
 def tracker():
-    me = ""
+    # Le suivi est exécuté séparément pour chaque compte avec sa propre clé OpenXBL.
     while True:
-        key = os.environ.get("OPENXBL_API_KEY")
-        if key:
-            h = {"X-Authorization": key, "Accept": "application/json"}
-            try:
-                if not me:
-                    a = requests.get(BASE + "account", headers=h, timeout=20).json()
-                    me = str(a["profileUsers"][0]["id"])
-                r = requests.get(BASE + "presence", headers=h, timeout=20)
-                names = []
-                if r.status_code == 200:
-                    titles_in(r.json(), me, names)
-                names = [n for n in names if n.lower() not in IGNORE]
-                d = read_json(TIME_FILE, {"t": {}, "now": ""})
-                d["now"] = names[0] if names else ""
-                if names:
-                    d["t"][names[0]] = d["t"].get(names[0], 0) + 2
-                    day = time.strftime("%Y-%m-%d")
-                    d.setdefault("d", {})[day] = d["d"].get(day, 0) + 2
-                    hr = str(time.localtime().tm_hour)
-                    d.setdefault("hr", {})[hr] = d["hr"].get(hr, 0) + 2
-                write_json(TIME_FILE, d)
-            except Exception:
-                pass
+        try:
+            with db() as con:
+                users = con.execute("SELECT id,xbl_key FROM users WHERE xbl_key != ''").fetchall()
+            for user in users:
+                try:
+                    key = _CIPHER.decrypt(user["xbl_key"].encode("ascii")).decode("utf-8")
+                    h = {"X-Authorization": key, "Accept": "application/json"}
+                    a = requests.get(BASE + "account", headers=h, timeout=20)
+                    if a.status_code != 200:
+                        continue
+                    me = str(a.json()["profileUsers"][0]["id"])
+                    r = requests.get(BASE + "presence", headers=h, timeout=20)
+                    names = []
+                    if r.status_code == 200:
+                        titles_in(r.json(), me, names)
+                    names = [n for n in names if n.lower() not in IGNORE]
+                    folder = os.path.join(HERE, "users_data", str(user["id"]))
+                    os.makedirs(folder, exist_ok=True)
+                    path = os.path.join(folder, "time.json")
+                    try:
+                        with open(path, encoding="utf-8") as f:
+                            d = json.load(f)
+                    except (OSError, ValueError):
+                        d = {"t": {}, "now": ""}
+                    d["now"] = names[0] if names else ""
+                    if names:
+                        d.setdefault("t", {})[names[0]] = d.setdefault("t", {}).get(names[0], 0) + 2
+                        day = time.strftime("%Y-%m-%d")
+                        d.setdefault("d", {})[day] = d.setdefault("d", {}).get(day, 0) + 2
+                        hr = str(time.localtime().tm_hour)
+                        d.setdefault("hr", {})[hr] = d.setdefault("hr", {}).get(hr, 0) + 2
+                    tmp = path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(d, f, ensure_ascii=False)
+                    os.replace(tmp, path)
+                except Exception:
+                    continue
+        except Exception:
+            pass
         time.sleep(120)
 
 
 @app.route("/")
 def home():
-    if not current_user_id():
-        return Response(AUTH_PAGE, mimetype="text/html")
     return Response(PAGE, mimetype="text/html")
 
 
@@ -780,48 +763,6 @@ def lan_ip():
         s.close()
 
 
-AUTH_PAGE = r"""<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GamingHub — Connexion</title>
-<style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 15% 10%,#214b2c 0,transparent 35%),#0b100d;color:#eef5ee;font-family:Arial,sans-serif;display:grid;place-items:center;padding:22px}
-.wrap{width:min(100%,480px)}.brand{font-size:13px;letter-spacing:3px;color:#7fe28a;font-weight:700;margin-bottom:24px}.card{background:#141c16;border:1px solid #2b3a2d;border-radius:22px;padding:clamp(22px,5vw,36px);box-shadow:0 24px 80px #0008}
-h1{font-size:30px;margin:0 0 8px}p{color:#a8b8aa;line-height:1.55}.tabs{display:flex;gap:8px;margin:24px 0}.tabs button{flex:1;background:#202b22;color:#b8c8ba;border:1px solid #354638;border-radius:10px;padding:12px;cursor:pointer}.tabs button.on{background:#b6f2bd;color:#102014;border-color:#b6f2bd;font-weight:700}
-label{display:block;font-size:13px;margin:15px 0 7px;color:#dce8dd}input{width:100%;padding:14px;border:1px solid #3a4b3c;border-radius:10px;background:#0d140f;color:#fff;font-size:15px;outline:none}input:focus{border-color:#76d982}
-.primary{width:100%;border:0;border-radius:10px;background:#b6f2bd;color:#102014;padding:15px;font-weight:700;font-size:15px;margin-top:22px;cursor:pointer}.hint{font-size:12px}.guide{margin-top:18px;border:1px solid #354638;border-radius:12px;padding:14px}.guide summary{cursor:pointer;color:#b6f2bd;font-weight:700}.guide ol{padding-left:20px;color:#b8c8ba;line-height:1.6}.guide a{color:#b6f2bd}.error{color:#ffaaa5;min-height:22px;font-size:13px}.optional{color:#91a493;font-size:12px}
-[hidden]{display:none!important}
-</style></head>
-<body><main class="wrap"><div class="brand">GAMINGHUB</div><section class="card">
-<h1 id="heading">Bienvenue</h1><p id="subtitle">Connecte-toi pour retrouver ton espace gaming.</p>
-<div class="tabs"><button id="loginTab" class="on" type="button">Connexion</button><button id="registerTab" type="button">Créer un compte</button></div>
-<form id="authForm">
-<div id="registerFields" hidden>
-<label for="username">Pseudo</label><input id="username" autocomplete="username" minlength="3" maxlength="24" placeholder="Ton pseudo">
-<label for="email">Adresse e-mail</label><input id="email" type="email" autocomplete="email" placeholder="nom@exemple.fr">
-</div>
-<label for="identity" id="identityLabel">E-mail ou pseudo</label><input id="identity" autocomplete="username" required>
-<label for="password">Mot de passe</label><input id="password" type="password" autocomplete="current-password" minlength="10" required>
-<div id="xblFields" hidden>
-<label for="xblkey">Clé API OpenXBL <span class="optional">(facultatif, ajout possible plus tard)</span></label>
-<input id="xblkey" type="password" autocomplete="off" placeholder="Colle ta clé API ici">
-<details class="guide"><summary>Comment obtenir ma clé OpenXBL ?</summary><ol>
-<li>Ouvre <a href="https://xbl.io/" target="_blank" rel="noopener">xbl.io</a> et crée ton compte OpenXBL.</li>
-<li>Va dans ton <a href="https://xbl.io/dashboard" target="_blank" rel="noopener">tableau de bord</a>.</li>
-<li>Crée ou copie ta clé API personnelle.</li>
-<li>Reviens ici et colle uniquement cette clé dans le champ ci-dessus.</li>
-</ol><p class="hint">Cette clé n’est pas ton mot de passe Microsoft/Xbox. Ne communique jamais ton mot de passe Microsoft à GamingHub.</p></details>
-</div>
-<button class="primary" id="submitBtn" type="submit">Se connecter</button><div class="error" id="message" role="status"></div>
-</form></section><p class="hint">Les clés OpenXBL sont vérifiées puis chiffrées avant leur stockage. Utilise un mot de passe unique.</p></main>
-<script>
-let mode="login";const $=s=>document.querySelector(s);
-function setMode(m){mode=m;const reg=m==="register";$("#registerFields").hidden=!reg;$("#xblFields").hidden=!reg;$("#identity").hidden=reg;$("#identity").disabled=reg;$("#identity").required=!reg;$("#identityLabel").hidden=reg;$("#username").required=reg;$("#email").required=reg;$("#loginTab").classList.toggle("on",!reg);$("#registerTab").classList.toggle("on",reg);$("#heading").textContent=reg?"Créer ton compte":"Bienvenue";$("#subtitle").textContent=reg?"Crée ton espace GamingHub et connecte ta Xbox si tu le souhaites.":"Connecte-toi pour retrouver ton espace gaming." ;$("#submitBtn").textContent=reg?"Créer mon compte":"Se connecter";$("#password").autocomplete=reg?"new-password":"current-password";$("#message").textContent=""}
-$("#loginTab").onclick=()=>setMode("login");$("#registerTab").onclick=()=>setMode("register");
-$("#authForm").addEventListener("submit",async e=>{e.preventDefault();const msg=$("#message");msg.textContent="";const body=mode==="register"?{username:$("#username").value.trim(),email:$("#email").value.trim(),password:$("#password").value,xbl_key:$("#xblkey").value.trim()}:{identity:$("#identity").value.trim(),password:$("#password").value};$("#submitBtn").disabled=true;$("#submitBtn").textContent="Patiente…";try{const r=await fetch(mode==="register"?"/api/auth/register":"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||"Une erreur est survenue.");location.href="/"}catch(err){msg.textContent=err.message}finally{$("#submitBtn").disabled=false;$("#submitBtn").textContent=mode==="register"?"Créer mon compte":"Se connecter"}});
-</script></body></html>"""
-
 PAGE = r"""<!DOCTYPE html>
 <html lang="fr" data-theme="light">
 <head>
@@ -833,171 +774,254 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#e8eee7;--card:#f6faf5;--ink:#0d130e;--mu:#58695b;--ac:#107c10;--acx:#f2fff0;--ln:#c8d6c7;--ok:#1b6fd1;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0e0b;--card:#141a15;--ink:#eef5ee;--mu:#9bb09e;--ac:#3fcf3f;--acx:#031a05;--ln:#26332a;--ok:#4aa3ff;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0a0e0b;--card:#141a15;--ink:#eef5ee;--mu:#9bb09e;--ac:#3fcf3f;--acx:#031a05;--ln:#26332a;--ok:#4aa3ff;color-scheme:dark}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.45 "DM Sans",system-ui,sans-serif}
-main{max-width:860px;margin:0 auto;padding:22px 18px 60px}
-header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:12px;margin-bottom:4px}
-.mark{font:800 clamp(2.6rem,10vw,5rem)/.86 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.045em;text-transform:uppercase}
-.date{font:500 .72rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);text-align:right}
-nav{display:flex;overflow-x:auto;margin-bottom:20px;border-bottom:1px solid var(--ln)}
-nav button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 12px 9px;font:500 .74rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.07em;color:var(--mu);cursor:pointer;white-space:nowrap}
-nav button.on{color:var(--ink);border-color:var(--ac)}
-h2{font:500 .72rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.1em;color:var(--mu);margin:28px 0 4px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--ln);border:1px solid var(--ln);margin-bottom:18px}
-.stat{background:var(--card);padding:14px}
-.stat b{display:block;font:800 2.1rem/1 "Bricolage Grotesque",sans-serif;letter-spacing:-.03em}
-.stat span{font:500 .68rem "DM Mono",monospace;color:var(--mu);text-transform:uppercase}
-.hero{background:var(--ac);color:var(--acx);padding:20px;margin-bottom:6px}
-.hero small{font:500 .7rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.1em;opacity:.8}
-.hero h3{font:800 2.4rem/1 "Bricolage Grotesque",sans-serif;letter-spacing:-.03em;margin:6px 0 8px;text-transform:uppercase}
-.hero p{margin:0 0 8px;max-width:48ch}
-.note{font:500 .78rem "DM Mono",monospace;border-top:1px solid currentColor;padding-top:6px;margin-top:8px}
-.row{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--ln);cursor:pointer}
-.tile{width:42px;height:42px;flex:none;display:grid;place-items:center;color:#fff;font:800 .95rem "Bricolage Grotesque",sans-serif;border-radius:3px}
-.tile.sq{background:var(--ink);color:var(--bg);font:500 .62rem "DM Mono",monospace}
-.mid{flex:1;min-width:0}.mid b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.meta{font:400 .74rem "DM Mono",monospace;color:var(--mu)}
-.end{display:flex;align-items:center;gap:10px;flex:none;flex-wrap:wrap;justify-content:flex-end}
-.stars{color:#e8a700;letter-spacing:1px;font-size:.8rem}
-.chip{font:500 .64rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.06em;padding:3px 7px;border:1px solid var(--ink);white-space:nowrap}
-.s1,.c1{background:var(--ac);color:var(--acx);border-color:var(--ac)}
-.s2,.c0{background:var(--ok);color:var(--bg);border-color:var(--ok)}
-.s3,.c2{color:var(--mu);border-color:var(--ln);text-decoration:line-through}
-.hit{background:var(--ok);color:var(--bg);border-color:var(--ok)}
-input,select,textarea{font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--ln);border-radius:3px;padding:9px 10px;min-width:0}
-.bar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.bar input{flex:1}
-.btn,.ghost,.mini{font:700 .76rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.05em;cursor:pointer;white-space:nowrap;border-radius:3px;padding:10px 14px}
-.btn{background:var(--ac);color:var(--acx);border:1px solid var(--ac)}
-.btn.inv{background:var(--acx);color:var(--ac);border-color:var(--acx)}
-.ghost{background:none;color:var(--ink);border:1px solid var(--ink)}
-.mini{background:none;color:var(--ink);border:1px solid var(--ln);padding:4px 8px;font-size:.66rem}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-.chipb{background:none;border:1px solid var(--ln);color:var(--mu);padding:5px 10px;font:500 .7rem "DM Mono",monospace;cursor:pointer;border-radius:99px}
-.chipb.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
-.spec{border:1.5px solid var(--ink);background:var(--card);padding:16px;cursor:pointer}
-.spec h3{font:800 1.7rem/1 "Bricolage Grotesque",sans-serif;letter-spacing:-.03em;margin:10px 0 2px}
-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:12px 0 0;font-size:.85rem}
-dt{color:var(--mu);font:400 .72rem "DM Mono",monospace;text-transform:uppercase}
-dd{margin:0;text-align:right;font-weight:500}
-.prio{width:6px;height:36px;flex:none;border-radius:3px;background:var(--ln)}.p0{background:var(--ac)}.p1{background:var(--ok)}
-.barrow{display:grid;grid-template-columns:120px 1fr 64px;gap:10px;align-items:center;margin:8px 0;font-size:.85rem}
-.barrow i{height:10px;background:var(--ln);display:block}.barrow u{display:block;height:100%;background:var(--ac)}.barrow b{text-align:right;font-weight:500}
-.empty{color:var(--mu);margin:8px 0}
-dialog{border:1.5px solid var(--ink);background:var(--card);color:var(--ink);width:min(460px,calc(100% - 24px));max-height:calc(100% - 32px);padding:20px;border-radius:4px}
-dialog::backdrop{background:rgba(10,8,5,.55)}
-dialog h3{font:800 1.4rem "Bricolage Grotesque",sans-serif;margin:0 0 12px;letter-spacing:-.02em}
-label{display:block;font:500 .68rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);margin-bottom:10px}
-label input,label select,textarea{display:block;width:100%;margin-top:4px;font:400 15px "DM Sans",sans-serif;text-transform:none;letter-spacing:0;color:var(--ink)}
-.acts{display:flex;gap:8px;margin-top:14px}
-footer{margin-top:36px}
-.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
-.cap{position:relative;aspect-ratio:16/9;background:var(--ln);cursor:pointer;overflow:hidden}
-.cap img{width:100%;height:100%;object-fit:cover;display:block}
-.cap .vid{width:100%;height:100%;display:grid;place-items:center;font-size:1.6rem;background:var(--ink);color:var(--bg)}
-.cap span{position:absolute;left:0;right:0;bottom:0;padding:4px 6px;font:500 .64rem "DM Mono",monospace;background:rgba(0,0,0,.6);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-dialog.wide{width:min(900px,calc(100% - 24px))}
-.who{display:flex;gap:14px;align-items:center;margin-bottom:16px}.who img{width:72px;height:72px;object-fit:cover}
-.who h3{font:800 2rem/1 "Bricolage Grotesque",sans-serif;margin:0;letter-spacing:-.03em}
-.pb{width:80px;height:8px;background:var(--ln)}.pb u{display:block;height:100%;background:var(--ac)}
-.chip.ok{background:var(--ac);color:var(--acx);border-color:var(--ac)}.chip.ko{background:#c0392b;color:#fff;border-color:#c0392b}
-.ncard{border:1.5px solid var(--ink);background:var(--card);padding:14px;margin-top:12px}.ncard .top{display:flex;justify-content:space-between;margin-bottom:8px}
-.ncard canvas{width:100%;display:block;margin-top:10px}
-pre.raw{white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--ln);padding:10px;font:400 .7rem "DM Mono",monospace;max-height:320px;overflow:auto}
-img.tile{object-fit:cover}
-.cols{display:grid;grid-template-columns:1fr;gap:0 40px}
-@media (min-width:1000px){
-body{font-size:16px}
-main{max-width:1600px;display:grid;grid-template-columns:230px minmax(0,1fr);column-gap:44px;padding:28px 44px 60px;align-items:start}
-header{grid-column:1/-1}
-nav{flex-direction:column;overflow:visible;border-bottom:0;border-right:1px solid var(--ln);position:sticky;top:20px;margin:0}
-nav button{text-align:left;border-bottom:0;border-left:3px solid transparent;padding:13px 16px;font-size:.8rem}
-nav button.on{border-left-color:var(--ac)}
-footer{grid-column:2}
-.cols{grid-template-columns:repeat(3,1fr)}
-.gal{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
-.grid2{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
-.grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-.hero h3{font-size:3rem}
+:root {
+  --bg: #f3f6f3;
+  --surface: #ffffff;
+  --surface-soft: #edf2ed;
+  --text: #17231a;
+  --muted: #68776c;
+  --accent: #16833a;
+  --accent-contrast: #ffffff;
+  --border: #dce5dd;
+  --danger: #c43d3d;
+  --success: #16833a;
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
-html,body{overflow-x:hidden}
-input,select,textarea{font-size:16px}
-a.cap{display:block}.lk{display:inline-flex;align-items:center;gap:2px}
-@media (max-width:699px){
-main{padding:14px 14px calc(84px + env(safe-area-inset-bottom,0px))}
-.mark{font-size:2.4rem}
-header{padding-bottom:8px}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;background:var(--card);border-top:1.5px solid var(--ink);border-bottom:0;padding-bottom:env(safe-area-inset-bottom,0px)}
-nav button{flex:1 0 auto;min-width:74px;padding:14px 8px 11px;font-size:.66rem;border-bottom:0;border-top:3px solid transparent}
-nav button.on{border-top-color:var(--ac)}
-.bar{flex-wrap:wrap}.bar input{flex:1 1 100%}
-.row{padding:14px 0}
-.row .end .stars,.hm{display:none}
-.hero h3{font-size:1.9rem}
-.grid{grid-template-columns:repeat(2,1fr)}
-.cols{grid-template-columns:1fr}
-.barrow{grid-template-columns:90px 1fr 54px}
-dialog,dialog.wide{width:100%;max-width:none;margin:auto 0 0;border-radius:18px 18px 0 0;max-height:92%;padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
-.btn,.ghost{padding:12px 16px}.chipb{padding:8px 12px}
-footer{flex-wrap:wrap}
+:root[data-theme="dark"] {
+  --bg: #0e1510;
+  --surface: #17211a;
+  --surface-soft: #202c23;
+  --text: #edf5ee;
+  --muted: #a4b3a7;
+  --accent: #45c56a;
+  --accent-contrast: #07130a;
+  --border: #2b3a2f;
+  --danger: #ef7777;
+  --success: #45c56a;
+  color-scheme: dark;
 }
-a.ghost,label.ghost{display:inline-block;text-decoration:none;color:var(--ink)}
-.s4{border-style:dashed}
-:root[data-accent="blue"]{--ac:#1f7ae0;--acx:#fff}:root[data-accent="red"]{--ac:#d6321f;--acx:#fff}:root[data-accent="purple"]{--ac:#8a3ffc;--acx:#fff}
-a{color:var(--ac)}
-
-/* GamingHub responsive refinements */
-.settings-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:30px}
-.theme-picker{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.settings-label{font:500 .68rem "DM Mono",monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--mu);margin-right:3px}
-.theme-choice[aria-pressed="true"]{background:var(--ac);color:var(--acx);border-color:var(--ac)}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
-button:disabled{opacity:.55;cursor:not-allowed}
-#app{min-width:0}
-#app>*{min-width:0}
-.grid2>* ,.grid>*{min-width:0}
-.ncard, .spec, .stat{min-width:0}
-nav button{touch-action:manipulation}
-@media (min-width:700px) and (max-width:999px){
-  main{max-width:1100px;padding:24px 24px 50px}
-  .grid2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-  nav{flex-wrap:wrap}
+:root[data-accent="blue"] { --accent: #287bd6; --accent-contrast: #fff; --success: #287bd6; }
+:root[data-accent="red"] { --accent: #cf493f; --accent-contrast: #fff; --success: #cf493f; }
+:root[data-accent="purple"] { --accent: #8956d8; --accent-contrast: #fff; --success: #8956d8; }
+/* Alias conservés pour les composants historiques de l’interface. */
+:root {
+  --card: var(--surface);
+  --ln: var(--border);
+  --ink: var(--text);
+  --mu: var(--muted);
+  --ac: var(--accent);
+  --acx: var(--accent-contrast);
+  --ok: var(--success);
 }
-@media (max-width:699px){
-  header{align-items:center}
-  .mark{font-size:clamp(2rem,10vw,2.7rem);line-height:.9}
-  .date{font-size:.64rem;max-width:45%;line-height:1.4}
-  .settings-bar{margin-bottom:10px;justify-content:space-between}
-  .theme-picker{gap:5px}
-  .theme-choice,.settings-bar>.ghost{padding:9px 11px;font-size:.68rem}
-  .grid2{grid-template-columns:minmax(0,1fr)}
-  .barrow{grid-template-columns:minmax(72px,90px) minmax(0,1fr) 48px;gap:7px}
-  .spec{padding:13px}
-  .who{align-items:flex-start}
-  .who h3{font-size:1.55rem;overflow-wrap:anywhere}
-  .end{min-width:0}
-  .acts{flex-wrap:wrap}
-  .acts>*{min-width:0}
+* { box-sizing: border-box; }
+html { min-height: 100%; scroll-padding-top: 20px; }
+body {
+  min-width: 320px; min-height: 100vh; margin: 0;
+  background: var(--bg); color: var(--text);
+  font: 400 15px/1.55 "DM Sans", system-ui, -apple-system, sans-serif;
+  letter-spacing: .005em; overflow-x: hidden;
 }
-@media (max-width:380px){
-  main{padding-left:11px;padding-right:11px}
-  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .stat{padding:10px}
-  .stat b{font-size:1.55rem}
-  nav button{min-width:66px;padding-left:6px;padding-right:6px;font-size:.6rem}
+button, input, select, textarea { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+main {
+  width: min(100% - 40px, 1480px); margin: 0 auto;
+  padding: 28px 0 64px;
 }
-
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  padding: 0 0 20px; margin: 0 0 22px; border-bottom: 1px solid var(--border);
+}
+.mark {
+  color: var(--text); font: 800 clamp(2.35rem, 5vw, 4rem)/.88 "Bricolage Grotesque", system-ui, sans-serif;
+  letter-spacing: -.065em; text-transform: uppercase;
+}
+.date { color: var(--muted); font: 500 .7rem/1.5 "DM Mono", monospace; letter-spacing: .08em; text-align: right; text-transform: uppercase; }
+nav {
+  display: flex; gap: 5px; min-width: 0; margin: 0 0 24px;
+  overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--border);
+}
+nav button {
+  flex: 0 0 auto; border: 0; border-bottom: 3px solid transparent; border-radius: 9px 9px 0 0;
+  padding: 12px 14px 10px; background: transparent; color: var(--muted); cursor: pointer;
+  font: 600 .7rem "DM Mono", monospace; letter-spacing: .055em; text-transform: uppercase;
+  white-space: nowrap; transition: background .18s, color .18s, border-color .18s;
+}
+nav button:hover:not(.on) { background: var(--surface-soft); color: var(--text); }
+nav button.on { color: var(--accent); border-bottom-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#app { min-width: 0; }
+#app > * { min-width: 0; }
+h2 { margin: 28px 0 12px; color: var(--muted); font: 700 .72rem "DM Mono", monospace; letter-spacing: .1em; text-transform: uppercase; }
+h3 { overflow-wrap: anywhere; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0 0 22px; background: transparent; border: 0; }
+.stat { min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.stat b { display: block; color: var(--text); font: 800 clamp(1.7rem, 3vw, 2.25rem)/1.1 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.stat span { display: block; margin-top: 6px; color: var(--muted); font: 600 .66rem "DM Mono", monospace; text-transform: uppercase; }
+.hero { margin: 0 0 18px; padding: clamp(20px, 3vw, 30px); border-radius: 18px; background: var(--accent); color: var(--accent-contrast); }
+.hero small { font: 600 .68rem "DM Mono", monospace; letter-spacing: .1em; text-transform: uppercase; opacity: .8; }
+.hero h3 { margin: 8px 0 10px; font: 800 clamp(1.9rem, 4vw, 3rem)/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; text-transform: uppercase; }
+.hero p { max-width: 58ch; margin: 0 0 8px; }
+.note { margin-top: 12px; padding-top: 10px; border-top: 1px solid currentColor; font: 500 .76rem "DM Mono", monospace; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.spec, .ncard { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 15px; background: var(--surface); box-shadow: 0 5px 22px #00000008; }
+.spec { cursor: pointer; }
+.spec h3 { margin: 10px 0 4px; font: 800 1.65rem/1.05 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; }
+.ncard { margin-top: 14px; }
+.ncard .top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.ncard canvas { display: block; width: 100%; margin-top: 10px; }
+.row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 13px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.tile { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 10px; background: var(--accent); color: var(--accent-contrast); font: 800 .95rem "Bricolage Grotesque", sans-serif; }
+.tile.sq { background: var(--surface-soft); color: var(--text); font: 600 .62rem "DM Mono", monospace; }
+.mid { flex: 1 1 auto; min-width: 0; }
+.mid b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { color: var(--muted); font: 400 .74rem/1.5 "DM Mono", monospace; }
+.end { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; min-width: 0; }
+.stars { color: #d99a16; font-size: .8rem; letter-spacing: 1px; }
+.chip { display: inline-flex; align-items: center; min-height: 23px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font: 600 .62rem "DM Mono", monospace; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.s1,.c1,.chip.ok { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+.s2,.c0,.hit { background: var(--surface-soft); color: var(--text); border-color: var(--border); }
+.s3,.c2 { color: var(--muted); border-color: var(--border); text-decoration: line-through; }
+.chip.ko { background: var(--danger); color: #fff; border-color: var(--danger); }
+input, select, textarea { min-width: 0; max-width: 100%; padding: 11px 13px; border: 1px solid var(--border); border-radius: 10px; outline: 0; background: var(--surface); color: var(--text); transition: border-color .15s, box-shadow .15s; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: .8; }
+.bar { display: flex; align-items: center; gap: 9px; min-width: 0; margin-bottom: 12px; }
+.bar input { flex: 1 1 auto; }
+.btn, .ghost, .mini { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; font: 700 .72rem "DM Mono", monospace; letter-spacing: .045em; text-transform: uppercase; text-decoration: none; transition: transform .15s, filter .15s, background .15s; }
+.btn { padding: 11px 16px; background: var(--accent); color: var(--accent-contrast); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 18%, transparent); }
+.btn.inv { background: var(--accent-contrast); color: var(--accent); border-color: var(--accent-contrast); }
+.ghost { padding: 10px 14px; border-color: var(--border); background: var(--surface); color: var(--text); }
+.mini { padding: 5px 9px; border-color: var(--border); background: transparent; color: var(--text); font-size: .65rem; }
+.btn:hover, .ghost:hover, .mini:hover { filter: brightness(.97); transform: translateY(-1px); }
+.btn:active, .ghost:active, .mini:active { transform: translateY(0); }
+button:disabled { opacity: .55; cursor: not-allowed; transform: none !important; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 8px; }
+.chipb { padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; font: 600 .69rem "DM Mono", monospace; }
+.chipb.on { border-color: var(--text); background: var(--text); color: var(--bg); }
+.prio { flex: 0 0 6px; width: 6px; height: 36px; border-radius: 6px; background: var(--border); }
+.p0 { background: var(--accent); } .p1 { background: var(--success); }
+dl { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 5px 12px; margin: 12px 0 0; font-size: .85rem; }
+dt { color: var(--muted); font: 500 .69rem "DM Mono", monospace; text-transform: uppercase; }
+dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.barrow { display: grid; grid-template-columns: minmax(80px, 120px) minmax(40px, 1fr) 58px; align-items: center; gap: 10px; margin: 9px 0; font-size: .84rem; }
+.barrow i { display: block; height: 9px; overflow: hidden; border-radius: 99px; background: var(--surface-soft); }
+.barrow u { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.barrow b { text-align: right; font-weight: 600; }
+.empty { margin: 12px 0; color: var(--muted); }
+label { display: block; margin: 0 0 10px; color: var(--muted); font: 600 .68rem "DM Mono", monospace; letter-spacing: .055em; text-transform: uppercase; }
+label input, label select, label textarea, textarea { display: block; width: 100%; margin-top: 5px; font: 400 15px "DM Sans", system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+.acts { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
+.gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-top: 14px; }
+.cap { position: relative; display: block; aspect-ratio: 16/9; overflow: hidden; border-radius: 10px; background: var(--surface-soft); cursor: pointer; }
+.cap img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cap .vid { display: grid; width: 100%; height: 100%; place-items: center; background: var(--text); color: var(--bg); font-size: 1.6rem; }
+.cap span { position: absolute; right: 0; bottom: 0; left: 0; overflow: hidden; padding: 5px 7px; background: #000a; color: #fff; font: 500 .64rem "DM Mono", monospace; text-overflow: ellipsis; white-space: nowrap; }
+a.cap { text-decoration: none; }
+.lk { display: inline-flex; align-items: center; gap: 3px; }
+a { color: var(--accent); }
+img.tile { object-fit: cover; }
+.who { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.who img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
+.who h3 { margin: 0; font: 800 1.8rem/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; }
+.pb { width: 80px; height: 8px; overflow: hidden; border-radius: 99px; background: var(--surface-soft); }
+.pb u { display: block; height: 100%; background: var(--accent); }
+pre.raw { max-height: 320px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); font: 400 .7rem "DM Mono", monospace; white-space: pre-wrap; word-break: break-all; }
+dialog { width: min(520px, calc(100% - 28px)); max-height: calc(100% - 32px); padding: 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: 0 20px 70px #0003; }
+dialog.wide { width: min(960px, calc(100% - 28px)); }
+dialog::backdrop { background: #07100999; backdrop-filter: blur(3px); }
+dialog h3 { margin: 0 0 14px; font: 800 1.45rem "Bricolage Grotesque", sans-serif; letter-spacing: -.025em; }
+footer { margin-top: 28px; }
+.settings-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
+.theme-picker { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.settings-label { margin-right: 3px; color: var(--muted); font: 600 .68rem "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
+.theme-choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); }
+#authGate { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 22px; background: var(--bg); }
+#authForm { width: min(440px, 100%); padding: clamp(22px, 5vw, 34px); border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: 0 24px 80px #0002; }
+#authForm .auth-brand { margin-bottom: 8px; font: 800 2.35rem/1 "Bricolage Grotesque", system-ui; letter-spacing: -.06em; }
+#authForm input { width: 100%; margin: 7px 0 15px; padding: 13px 14px; }
+#authForm .btn, #authForm .ghost { width: 100%; min-height: 46px; }
+#authSwitch { margin-top: 9px; }
+#mainApp { visibility: hidden; }
+#mainApp > section { min-width: 0; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--success); outline-offset: 2px; }
+@media (min-width: 1000px) {
+  main { display: grid; grid-template-columns: 238px minmax(0, 1fr); column-gap: 34px; align-items: start; }
+  header { grid-column: 1 / -1; }
+  nav { position: sticky; top: 20px; flex-direction: column; gap: 5px; overflow: visible; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 15px; background: var(--surface); box-shadow: 0 5px 22px #00000008; }
+  nav button { width: 100%; padding: 12px 13px; border: 0; border-radius: 9px; text-align: left; }
+  nav button.on { border: 0; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  #app { grid-column: 2; grid-row: 2; }
+  #mainApp > section, #mainApp > footer { grid-column: 2; }
+}
+@media (min-width: 700px) and (max-width: 999px) {
+  main { width: min(100% - 40px, 1050px); padding-top: 24px; }
+  nav { flex-wrap: wrap; }
+}
+@media (max-width: 699px) {
+  main { width: 100%; padding: 16px 14px calc(100px + env(safe-area-inset-bottom, 0px)); }
+  header { align-items: center; padding-bottom: 14px; margin-bottom: 14px; }
+  .mark { font-size: clamp(2.15rem, 10vw, 2.8rem); }
+  .date { max-width: 46%; font-size: .62rem; }
+  nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 100; display: flex; gap: 0; margin: 0; padding: 5px 4px env(safe-area-inset-bottom, 0px); border: 0; border-top: 1px solid var(--border); background: var(--surface); box-shadow: 0 -8px 28px #00000012; }
+  nav button { flex: 1 1 0; min-width: 0; padding: 11px 5px 9px; border: 0; border-top: 3px solid transparent; border-radius: 0; font-size: .58rem; text-align: center; white-space: normal; }
+  nav button.on { border: 0; border-top: 3px solid var(--accent); border-radius: 0; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .stat { padding: 13px; }
+  .stat b { font-size: 1.7rem; }
+  .grid2, .cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .bar { flex-wrap: wrap; }
+  .bar input { flex: 1 1 100%; width: 100%; }
+  .bar > * { max-width: 100%; }
+  .row { padding: 12px 2px; }
+  .row .end .stars, .hm { display: none; }
+  .end { gap: 6px; }
+  .hero h3 { font-size: 1.9rem; }
+  .barrow { grid-template-columns: minmax(70px, 90px) minmax(30px, 1fr) 48px; gap: 7px; }
+  .spec, .ncard { padding: 14px; }
+  .who { align-items: flex-start; }
+  .who h3 { font-size: 1.5rem; overflow-wrap: anywhere; }
+  .acts { flex-wrap: wrap; }
+  .btn, .ghost { min-height: 42px; padding: 11px 13px; }
+  dialog, dialog.wide { width: 100%; max-width: none; max-height: 92%; margin: auto 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; }
+  #mainApp > section { margin-top: 16px !important; padding: 14px !important; }
+  .settings-bar { justify-content: space-between; margin-bottom: 8px; }
+}
+@media (max-width: 380px) {
+  main { padding-right: 11px; padding-left: 11px; }
+  .stat { padding: 11px; }
+  .stat b { font-size: 1.5rem; }
+  nav button { font-size: .54rem; }
+  .tile { flex-basis: 36px; width: 36px; height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
 </style>
 </head>
 <body>
-<main>
+<div id="authGate">
+ <form id="authForm">
+  <div class="auth-brand">GamingHub</div>
+  <p class="meta" id="authMessage">Connecte-toi ou crée ton compte personnel.</p>
+  <label for="authUsername">Identifiant</label><input id="authUsername" autocomplete="username" required minlength="3" maxlength="30">
+  <label for="authPassword">Mot de passe</label><input id="authPassword" type="password" autocomplete="current-password" required minlength="10">
+  <button class="btn" id="authSubmit" type="submit">Se connecter</button>
+  <button class="ghost" id="authSwitch" type="button">Créer un compte</button>
+ </form>
+</div>
+<main id="mainApp" style="visibility:hidden">
 <header><div class="mark">Gaming<br>Hub</div><div class="date" id="today"></div></header>
 <nav id="nav"></nav>
 <div id="app"></div>
+<section style="margin:20px 0;padding:16px;border:1px solid var(--ln);border-radius:14px;background:var(--card)">
+ <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><b>Mon compte · <span id="accountName"></span></b><button class="ghost" id="logoutBtn" type="button">Déconnexion</button></div>
+ <p class="meta">Chaque compte utilise sa propre clé OpenXBL. Elle est chiffrée dans la base de données et n’est jamais partagée avec les autres comptes.</p>
+ <div class="bar"><input id="xblKeyInput" type="password" autocomplete="off" placeholder="Ta clé API OpenXBL" style="flex:1;min-width:220px"><button class="btn" id="saveXblKey" type="button">Enregistrer la clé</button></div><p class="meta" id="xblKeyStatus"></p>
+</section>
 <footer class="settings-bar">
 <div class="theme-picker" role="group" aria-label="Choisir le thème">
 <span class="settings-label">Apparence</span>
@@ -1251,9 +1275,9 @@ return h+'<pre class="raw" id="raw" hidden></pre>'}
 function vXbox(f){var subs=[["jeux","Succès"],["caps","Captures"],["diag","Diagnostic"]];
 var hd='<div class="chips">'+subs.map(function(s){return'<button class="chipb'+(S.xs===s[0]?" on":"")+'" data-a="xs" data-v="'+s[0]+'">'+s[1]+'</button>'}).join("")+'</div>';
 return({profil:xProfil,jeux:xJeux,caps:xCaps,diag:xDiag})[S.xs](f).then(function(x){return hd+x+'<div style="margin-top:20px"><button class="ghost" data-a="xr">Actualiser</button></div>'})}
-function vNet(){return'<h2>Connexion et console</h2><p class="meta">Mesure la latence réseau depuis l’appareil qui exécute GamingHub. Renseigne l’IP locale de ta Xbox et son ID Live, puis enregistre.</p><div class="bar" style="margin-top:10px"><input id="nip" inputmode="decimal" autocomplete="off" placeholder="IP locale Xbox · ex. 192.168.1.20"><input id="nlid" autocomplete="off" placeholder="ID Live de la console"><button class="btn" data-a="nets" type="button">Enregistrer</button></div><div class="ncard"><b>Allumer la Xbox</b><p class="meta">Cette commande fonctionne lorsque GamingHub tourne sur un appareil du même réseau local que la console. Elle ne peut pas envoyer le signal directement depuis un hébergement Vercel.</p><div class="bar"><button class="btn" data-a="pwr" type="button">Allumer ma console</button><span class="meta" id="pwm" role="status" aria-live="polite"></span></div></div><div class="bar"><button class="ghost" data-a="mbps" type="button">Renseigner mon débit (Mbit/s)</button></div><div id="netc"></div><div id="evt"></div>'}
+function vNet(){return'<h2>Réseau et console</h2><p class="meta">GamingHub peut détecter automatiquement ta Xbox lorsqu’elle est allumée et mémoriser les informations nécessaires pour les prochains démarrages.</p><section class="ncard"><div class="top"><b>Ma Xbox</b><span class="chip" id="xboxDetectState">Non configurée</span></div><div class="bar"><input id="nip" inputmode="decimal" autocomplete="off" placeholder="IP locale (facultative) · 192.168.1.20"><button class="ghost" data-a="nets" type="button">Enregistrer l’IP</button></div><div class="bar"><button class="btn" data-a="xdetect" type="button">Détecter ma Xbox</button><span class="meta" id="xdmsg" role="status" aria-live="polite"></span></div><p class="meta">Première configuration : allume la Xbox et garde-la sur le même réseau Wi-Fi que l’appareil qui exécute GamingHub. L’application récupère alors automatiquement son identifiant SmartGlass.</p></section><section class="ncard"><b>Allumer la console</b><p class="meta">Une fois la détection effectuée, utilise ce bouton pour envoyer la commande de démarrage réseau.</p><div class="bar"><button class="btn" data-a="pwr" type="button">Allumer ma Xbox</button><span class="meta" id="pwm" role="status" aria-live="polite"></span></div><p class="meta">Important : cela fonctionne uniquement depuis un appareil connecté au réseau local de la Xbox. Un site hébergé uniquement sur Vercel ne peut pas envoyer directement ce paquet UDP.</p></section><div class="bar"><button class="ghost" data-a="mbps" type="button">Renseigner mon débit (Mbit/s)</button></div><div id="netc"></div><div id="evt"></div>'}
 function startNet(){var tick=function(){fetch("/api/net/events").then(function(r){return r.json()}).then(function(l){var e=$("#evt");if(e)e.innerHTML=l.length?'<h2>Dernières coupures</h2>'+l.slice(-8).reverse().map(function(x){return'<div class="row" style="cursor:default"><div class="mid"><b>'+esc(x.k)+' · '+esc(x.n)+'</b></div><div class="end"><span class="meta">'+esc(x.t)+'</span></div></div>'}).join(""):'<p class="meta">Aucune coupure enregistrée.</p>'}).catch(function(){});fetch("/api/net").then(function(r){return r.json()}).then(drawNet).catch(function(){})};
-fetch("/api/net/config").then(function(r){return r.json()}).then(function(c){var i=$("#nip");if(i&&!i.value)i.value=c.console||"";var q=$("#nlid");if(q&&!q.value)q.value=c.liveid||""}).catch(function(){});
+fetch("/api/net/config").then(function(r){return r.json()}).then(function(c){var i=$("#nip");if(i&&!i.value)i.value=c.console||"";var st=$("#xboxDetectState");if(st)st.textContent=c.liveid?"Détectée · "+(c.name||"Xbox"):"Non configurée"}).catch(function(){});
 tick();NETT=setInterval(tick,2000)}
 function drawNet(d){var el=$("#netc");if(!el)return;var ns=Object.keys(d.targets||{});
 if(el.dataset.n!==ns.join("|")){el.dataset.n=ns.join("|");el.innerHTML=ns.map(function(n,i){return'<div class="ncard"><div class="top"><b>'+esc(n)+'</b><span class="meta" id="nh'+i+'"></span></div><div class="grid" id="ns'+i+'"></div><canvas id="nc'+i+'" height="90"></canvas></div>'}).join("")}
@@ -1284,16 +1308,10 @@ draw();
 }
 document.addEventListener("click",function(e){
 var el=e.target.closest("[data-a]");if(!el)return;var a=el.dataset.a,d=el.dataset;
-
-if(a==="logout"){fetch("/api/auth/logout",{method:"POST"}).then(function(){location.href="/auth"});return}
-if(a==="account"){fetch("/api/auth/me").then(function(r){return r.json()}).then(function(u){
-$("#dlg").innerHTML='<h3>Mon compte</h3><p class="meta">Connecté en tant que '+esc(u.username||"")+'. '+(u.xbox_connected?"Une clé OpenXBL est enregistrée.":"Aucune clé Xbox enregistrée.")+'</p><label>Clé API OpenXBL</label><input id="xblkey" type="password" autocomplete="off" placeholder="Colle ta clé xbl.io ici"><p class="meta">La clé est vérifiée puis chiffrée côté serveur. Ne saisis jamais ton mot de passe Microsoft ici.</p><p><a href="https://xbl.io/dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord OpenXBL</a></p><div class="acts"><button class="ghost" data-a="close">Fermer</button><button class="ghost" data-a="xblremove">Supprimer la clé</button><button class="btn" data-a="xblsave">Enregistrer la clé</button></div><p class="meta" id="xblmsg"></p>';$("#dlg").showModal()
-});return}
-if(a==="xblsave"){var key=$("#xblkey").value.trim(),msg=$("#xblmsg");if(!key){msg.textContent="Colle ta clé OpenXBL.";return}msg.textContent="Vérification…";fetch("/api/auth/xbl-key",{method:"POST",headers:JH,body:JSON.stringify({xbl_key:key})}).then(function(r){return r.json().then(function(x){return{ok:r.ok,x:x}})}).then(function(z){msg.textContent=z.ok?"Clé enregistrée et chiffrée.":(z.x.error||"Erreur")}).catch(function(){msg.textContent="Erreur réseau."});return}
-if(a==="xblremove"){fetch("/api/auth/xbl-key",{method:"DELETE"}).then(function(r){return r.json()}).then(function(){var m=$("#xblmsg");if(m)m.textContent="Clé supprimée du compte."});return}
 if(a==="theme-set"){setTheme(d.v);return}
 if(a==="theme"){setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");return}
 if(a==="bud"){var bv=prompt("Budget mensuel jeux + matériel (€), 0 pour désactiver :",S.budget||"");if(bv!==null){S.budget=Math.max(0,Number(String(bv).replace(",","."))||0);persist();draw()}return}
+if(a==="xdetect"){var msg=$("#xdmsg"),btn=el;if(msg)msg.textContent="Recherche sur le réseau local…";btn.disabled=true;fetch("/api/console/discover",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip")?$("#nip").value.trim():""})}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(msg)msg.textContent=x.ok?("Xbox détectée : "+x.data.name+" · "+x.data.console):(x.data.error||"Détection impossible.");var st=$("#xboxDetectState");if(st&&x.ok)st.textContent="Détectée · "+x.data.name}).catch(function(){if(msg)msg.textContent="Erreur réseau pendant la détection."}).finally(function(){btn.disabled=false});return}
 if(a==="pwr"){var status=$("#pwm");if(status)status.textContent="Envoi de la commande…";fetch("/api/console/on",{method:"POST"}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(status)status.textContent=x.ok?"Commande envoyée. Attends quelques secondes.":(x.data.error||"Impossible d’allumer la console.")}).catch(function(){if(status)status.textContent="Erreur réseau : vérifie que GamingHub fonctionne sur le même réseau que la Xbox."});return}
 if(a==="gv"){S.gv=!S.gv;draw();return}
 if(a==="batch"){$("#dlg").innerHTML='<h3>Importer une liste</h3><p class="meta">Un titre par ligne.</p><textarea id="bt" rows="8"></textarea><div class="acts"><span style="flex:1"></span><button class="ghost" data-a="close">Annuler</button><button class="btn" data-a="batchok">Ajouter</button></div>';$("#dlg").showModal();return}
@@ -1323,7 +1341,7 @@ if(a==="xs"){S.xs=d.v;draw();return}
 if(a==="xr"){draw(true);return}
 if(a==="xcap"){var c=CAPS[+d.i];$("#dlg").classList.add("wide");$("#dlg").innerHTML=(c.k==="img"?'<img src="'+esc(c.url)+'" style="width:100%;display:block" alt="">':'<video controls playsinline style="width:100%" src="'+esc(c.url)+'" poster="'+esc(c.thumb)+'"></video>')+'<p class="meta">'+esc(c.title)+' · '+esc(c.date)+'</p><div class="acts"><span style="flex:1"></span><button class="btn" data-a="close">Fermer</button></div>';$("#dlg").showModal();return}
 if(a==="xraw"){var rw=$("#raw");rw.hidden=false;rw.textContent=JSON.stringify(RAW[d.raw],null,1).slice(0,4000);return}
-if(a==="nets"){fetch("/api/net/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip").value.trim(),liveid:$("#nlid").value.trim()})}).then(function(r){el.textContent=r.ok?"Enregistré ✓":"Adresse invalide"});return}
+if(a==="nets"){fetch("/api/net/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip").value.trim()})}).then(function(r){el.textContent=r.ok?"Enregistré ✓":"Adresse invalide"});return}
 if(a==="none")return;
 if(a==="tab"){S.tab=d.v;render();return}
 if(a==="add"){if(d.k==="perf"){api("presence",true).then(function(r){var l=find(r.data,function(o){return o.titleName&&(o.placement==="Full"||!o.placement)});openForm("perf");if(l.length&&$("#f_t"))$("#f_t").value=l[0].titleName})}else{openForm(d.k)}return}
@@ -1348,7 +1366,16 @@ var f=function(a,fn,k){return a.filter(function(x){return fn(x).toLowerCase().in
 r.innerHTML=f(S.games,function(g){return g.t+" "+(g.tags||"")+" "+(g.saga||"")}).map(gameRow).join("")+f(S.wish,function(w){return w.t}).map(wishRow).join("")+f(S.gear,function(g){return g.name+" "+g.cat}).map(gearRow).join("")||'<p class="empty">Aucun résultat.</p>'});
 document.addEventListener("keydown",function(e){if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName||"")||e.ctrlKey||e.metaKey||$("#dlg").open)return;var m={"1":"home","2":"games","3":"consoles","4":"wish","5":"gear","6":"next","7":"perf","8":"stats","9":"xbox","0":"net"};
 if(m[e.key]){S.tab=m[e.key];render()}else if(e.key==="n"){openForm("game")}else if(e.key==="/"){e.preventDefault();S.tab="home";render();var g=$("#gs");if(g)g.focus()}});
-$("#dlg").addEventListener("close",function(){this.classList.remove("wide");this.innerHTML=""});boot();
+$("#dlg").addEventListener("close",function(){this.classList.remove("wide");this.innerHTML=""});
+var authMode="login";
+function authMessage(t){var e=document.getElementById("authMessage");if(e)e.textContent=t}
+function authRequest(url,data){return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||"Erreur");return j})})}
+function enterApp(user){document.body.classList.add("authed");document.getElementById("authGate").style.display="none";document.getElementById("mainApp").style.visibility="visible";document.getElementById("accountName").textContent=user||"Compte";fetch("/api/settings/xbl").then(function(r){return r.json()}).then(function(x){document.getElementById("xblKeyStatus").textContent=x.configured?"Clé OpenXBL enregistrée.":"Aucune clé OpenXBL enregistrée."});boot()}
+document.getElementById("authSwitch").addEventListener("click",function(){authMode=authMode==="login"?"register":"login";document.getElementById("authSubmit").textContent=authMode==="login"?"Se connecter":"Créer mon compte";document.getElementById("authSwitch").textContent=authMode==="login"?"Créer un compte":"J’ai déjà un compte";document.getElementById("authPassword").autocomplete=authMode==="login"?"current-password":"new-password";authMessage(authMode==="login"?"Connecte-toi à ton compte GamingHub.":"Crée ton compte personnel GamingHub.")});
+document.getElementById("authForm").addEventListener("submit",function(e){e.preventDefault();var b=document.getElementById("authSubmit");b.disabled=true;authRequest(authMode==="login"?"/api/auth/login":"/api/auth/register",{username:document.getElementById("authUsername").value.trim(),password:document.getElementById("authPassword").value}).then(function(x){enterApp(x.username)}).catch(function(x){authMessage(x.message)}).finally(function(){b.disabled=false})});
+document.getElementById("logoutBtn").addEventListener("click",function(){authRequest("/api/auth/logout",{}).then(function(){location.reload()})});
+document.getElementById("saveXblKey").addEventListener("click",function(){var b=this;b.disabled=true;fetch("/api/settings/xbl",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:document.getElementById("xblKeyInput").value.trim()})}).then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.error||"Erreur");document.getElementById("xblKeyInput").value="";document.getElementById("xblKeyStatus").textContent=x.configured?"Clé enregistrée de façon chiffrée.":"Clé supprimée."})}).catch(function(x){document.getElementById("xblKeyStatus").textContent=x.message}).finally(function(){b.disabled=false})});
+fetch("/api/auth/me").then(function(r){return r.json()}).then(function(x){if(x.authenticated)enterApp(x.username)}).catch(function(){});
 </script>
 </body>
 </html>
@@ -1359,6 +1386,6 @@ if __name__ == "__main__":
     lan = "--lan" in sys.argv
     if lan:
         print("Sur ton téléphone (même Wi-Fi) : http://%s:5000" % lan_ip())
-    if os.environ.get("VERCEL") != "1":
-        threading.Thread(target=monitor, daemon=True).start()
+    threading.Thread(target=monitor, daemon=True).start()
+    threading.Thread(target=tracker, daemon=True).start()
     app.run(host="0.0.0.0" if lan else "127.0.0.1", port=5000)
