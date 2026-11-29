@@ -1,0 +1,6 @@
+Flask>=3.0,<4
+requests>=2.31,<3
+SQLAlchemy>=2.0,<3
+psycopg2-binary>=2.9,<3
+cryptography>=42,<46
+gunicorn>=22,<24
