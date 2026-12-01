@@ -8,6 +8,11 @@
 Installation : pip install -r requirements.txt
 Lancement local : python app.py
 Accès réseau local : python app.py --lan
+
+Stockage :
+- En local (sans DATABASE_URL) : SQLite + fichiers JSON, comme avant.
+- En ligne (Vercel) : définir DATABASE_URL (PostgreSQL, ex. Neon). Les comptes, clés
+  OpenXBL chiffrées et données de chaque utilisateur sont alors conservés durablement.
 """
 import hmac
 import ipaddress
@@ -65,8 +70,11 @@ if not APP_SECRET:
             APP_SECRET = _f.read().decode("utf-8")
     except OSError:
         APP_SECRET = base64.urlsafe_b64encode(os.urandom(48)).decode("ascii")
-        with open(secret_path, "w", encoding="utf-8") as _f:
-            _f.write(APP_SECRET)
+        try:
+            with open(secret_path, "w", encoding="utf-8") as _f:
+                _f.write(APP_SECRET)
+        except OSError:
+            pass  # disque en lecture seule (Vercel) : définir APP_SECRET_KEY
 app.config.update(SECRET_KEY=APP_SECRET, SESSION_COOKIE_HTTPONLY=True,
                   SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -74,15 +82,66 @@ DB_FILE = os.environ.get("DATABASE_PATH", os.path.join(HERE, "gaminghub_users.sq
 _KEY = base64.urlsafe_b64encode(hashlib.sha256(APP_SECRET.encode("utf-8")).digest())
 _CIPHER = Fernet(_KEY)
 
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+USE_PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+if USE_PG:
+    import psycopg2
+    import psycopg2.extras
+    INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg2.IntegrityError)
+else:
+    INTEGRITY_ERRORS = (sqlite3.IntegrityError,)
+
+
+class _PGConn:
+    """Petit adaptateur PostgreSQL qui imite l'usage de sqlite3 utilisé dans ce fichier."""
+
+    def __init__(self):
+        self.con = psycopg2.connect(DATABASE_URL, connect_timeout=10)
+
+    def execute(self, sql, params=()):
+        cur = self.con.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(sql.replace("?", "%s"), params)
+        return cur
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                self.con.commit()
+            else:
+                self.con.rollback()
+        finally:
+            self.con.close()
+        return False
+
+
 def db():
+    if USE_PG:
+        return _PGConn()
     con = sqlite3.connect(DB_FILE, timeout=20)
     con.row_factory = sqlite3.Row
     return con
 
 def init_db():
     with db() as con:
-        con.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, xbl_key TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
-init_db()
+        if USE_PG:
+            con.execute("CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, xbl_key TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+            con.execute("CREATE TABLE IF NOT EXISTS user_files (user_id INTEGER NOT NULL, name TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (user_id, name))")
+        else:
+            con.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, xbl_key TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+
+_DB_READY = False
+
+def ensure_db():
+    global _DB_READY
+    if not _DB_READY:
+        init_db()
+        _DB_READY = True
+
+if not USE_PG:
+    init_db()
 
 def current_user_id():
     return session.get("user_id") if has_request_context() else None
@@ -111,7 +170,11 @@ def get_user_key():
 
 @app.before_request
 def guard():
-    if request.path in ("/", "/manifest.webmanifest", "/icon.svg") or request.path.startswith("/api/auth/"):
+    if request.path in ("/", "/manifest.webmanifest", "/icon.svg"):
+        return None
+    if USE_PG:
+        ensure_db()
+    if request.path.startswith("/api/auth/"):
         return None
     if not session.get("user_id"):
         return jsonify(error="Connexion requise"), 401
@@ -127,10 +190,14 @@ def auth_register():
         return jsonify(error="Choisis un mot de passe de 10 caractères minimum."), 400
     try:
         with db() as con:
-            cur = con.execute("INSERT INTO users(username,password_hash) VALUES(?,?)",
-                              (username, generate_password_hash(password)))
-            uid = cur.lastrowid
-    except sqlite3.IntegrityError:
+            if USE_PG:
+                uid = con.execute("INSERT INTO users(username,password_hash) VALUES(?,?) RETURNING id",
+                                  (username, generate_password_hash(password))).fetchone()["id"]
+            else:
+                cur = con.execute("INSERT INTO users(username,password_hash) VALUES(?,?)",
+                                  (username, generate_password_hash(password)))
+                uid = cur.lastrowid
+    except INTEGRITY_ERRORS:
         return jsonify(error="Cet identifiant est déjà utilisé."), 409
     session.clear(); session["user_id"] = uid; session["username"] = username
     return jsonify(ok=True, username=username)
@@ -207,6 +274,18 @@ app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 
 
 def read_json(path, default):
+    if USE_PG:
+        if not has_request_context():
+            return default
+        with db() as con:
+            row = con.execute("SELECT content FROM user_files WHERE user_id=? AND name=?",
+                              (current_user_id() or 0, os.path.basename(path))).fetchone()
+        if not row:
+            return default
+        try:
+            return json.loads(row["content"])
+        except ValueError:
+            return default
     path = user_file(path)
     try:
         with open(path, encoding="utf-8") as f:
@@ -216,6 +295,12 @@ def read_json(path, default):
 
 
 def write_json(path, obj):
+    if USE_PG:
+        with db() as con:
+            con.execute("INSERT INTO user_files(user_id,name,content) VALUES(?,?,?) "
+                        "ON CONFLICT (user_id,name) DO UPDATE SET content=EXCLUDED.content",
+                        (current_user_id() or 0, os.path.basename(path), json.dumps(obj, ensure_ascii=False)))
+        return
     path = user_file(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if os.path.exists(path):
@@ -227,6 +312,8 @@ def write_json(path, obj):
 
 
 def daily_backup():
+    if USE_PG:
+        return  # en ligne : la base de données remplace les sauvegardes sur disque
     data_path = user_file(DATA_FILE)
     d = os.path.join(os.path.dirname(data_path), "backups")
     os.makedirs(d, exist_ok=True)
@@ -278,7 +365,7 @@ def ping(host):
 
 
 EVENTS_FILE = os.path.join(HERE, "events.json")
-EVENTS = read_json(EVENTS_FILE, [])
+EVENTS = [] if USE_PG else read_json(EVENTS_FILE, [])
 FAILS = {}
 
 
