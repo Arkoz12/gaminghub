@@ -859,19 +859,19 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#107c10"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #f3f6f3;
+  --bg: #f2f3f5;
   --surface: #ffffff;
-  --surface-soft: #edf2ed;
-  --text: #17231a;
-  --muted: #68776c;
-  --accent: #16833a;
+  --surface-soft: #e8eaee;
+  --text: #16181d;
+  --muted: #5c6470;
+  --accent: #107c10;
   --accent-contrast: #ffffff;
-  --border: #dce5dd;
+  --border: #d8dbe1;
   --danger: #c43d3d;
-  --success: #16833a;
+  --success: #107c10;
   color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -879,14 +879,14 @@ PAGE = r"""<!DOCTYPE html>
   -moz-osx-font-smoothing: grayscale;
 }
 :root[data-theme="dark"] {
-  --bg: #0e1510;
-  --surface: #17211a;
-  --surface-soft: #202c23;
-  --text: #edf5ee;
-  --muted: #a4b3a7;
+  --bg: #121316;
+  --surface: #1b1d21;
+  --surface-soft: #25282d;
+  --text: #eceef1;
+  --muted: #a0a7b1;
   --accent: #45c56a;
   --accent-contrast: #07130a;
-  --border: #2b3a2f;
+  --border: #31353b;
   --danger: #ef7777;
   --success: #45c56a;
   color-scheme: dark;
@@ -909,8 +909,7 @@ html { min-height: 100%; scroll-padding-top: 20px; }
 body {
   min-width: 320px; min-height: 100vh; margin: 0;
   background: var(--bg); color: var(--text);
-  font: 400 15px/1.55 "DM Sans", system-ui, -apple-system, sans-serif;
-  letter-spacing: .005em; overflow-x: hidden;
+  font: 400 15px/1.55 "Archivo", system-ui, -apple-system, sans-serif; overflow-x: hidden;
 }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -923,112 +922,112 @@ header {
   padding: 0 0 20px; margin: 0 0 22px; border-bottom: 1px solid var(--border);
 }
 .mark {
-  color: var(--text); font: 800 clamp(2.35rem, 5vw, 4rem)/.88 "Bricolage Grotesque", system-ui, sans-serif;
-  letter-spacing: -.065em; text-transform: uppercase;
+  color: var(--text); font: 800 clamp(1.7rem, 3.4vw, 2.4rem)/1 "Archivo", system-ui, sans-serif;
+  letter-spacing: -.03em;
 }
-.date { color: var(--muted); font: 500 .7rem/1.5 "DM Mono", monospace; letter-spacing: .08em; text-align: right; text-transform: uppercase; }
+.date { color: var(--muted); font: 500 .7rem/1.5 "Archivo", monospace; text-align: right; }
 nav {
   display: flex; gap: 5px; min-width: 0; margin: 0 0 24px;
   overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--border);
 }
 nav button {
-  flex: 0 0 auto; border: 0; border-bottom: 3px solid transparent; border-radius: 9px 9px 0 0;
+  flex: 0 0 auto; border: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0;
   padding: 12px 14px 10px; background: transparent; color: var(--muted); cursor: pointer;
-  font: 600 .7rem "DM Mono", monospace; letter-spacing: .055em; text-transform: uppercase;
+  font: 600 0.84rem "Archivo", system-ui, sans-serif;
   white-space: nowrap; transition: background .18s, color .18s, border-color .18s;
 }
 nav button:hover:not(.on) { background: var(--surface-soft); color: var(--text); }
 nav button.on { color: var(--accent); border-bottom-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 #app { min-width: 0; }
 #app > * { min-width: 0; }
-h2 { margin: 28px 0 12px; color: var(--muted); font: 700 .72rem "DM Mono", monospace; letter-spacing: .1em; text-transform: uppercase; }
+h2 { margin: 32px 0 12px; color: var(--text); font: 700 1.1rem/1.3 "Archivo", system-ui, sans-serif; }
 h3 { overflow-wrap: anywhere; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0 0 22px; background: transparent; border: 0; }
-.stat { min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
-.stat b { display: block; color: var(--text); font: 800 clamp(1.7rem, 3vw, 2.25rem)/1.1 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; overflow-wrap: anywhere; }
-.stat span { display: block; margin-top: 6px; color: var(--muted); font: 600 .66rem "DM Mono", monospace; text-transform: uppercase; }
-.hero { margin: 0 0 18px; padding: clamp(20px, 3vw, 30px); border-radius: 18px; background: var(--accent); color: var(--accent-contrast); }
-.hero small { font: 600 .68rem "DM Mono", monospace; letter-spacing: .1em; text-transform: uppercase; opacity: .8; }
-.hero h3 { margin: 8px 0 10px; font: 800 clamp(1.9rem, 4vw, 3rem)/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; text-transform: uppercase; }
+.stat { min-width: 0; padding: 12px 0 0; border: 0; border-top: 2px solid var(--text); border-radius: 0; background: transparent; }
+.stat b { display: block; color: var(--text); font: 800 clamp(1.7rem, 3vw, 2.25rem)/1.1 "Archivo", sans-serif; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.stat span { display: block; margin-top: 6px; color: var(--muted); font: 600 0.80rem "Archivo", system-ui, sans-serif; }
+.hero { margin: 0 0 18px; padding: clamp(20px, 3vw, 30px); border-radius: 8px; background: var(--accent); color: var(--accent-contrast); }
+.hero small { font: 600 0.82rem "Archivo", system-ui, sans-serif; opacity: .8; }
+.hero h3 { margin: 8px 0 10px; font: 800 clamp(1.9rem, 4vw, 3rem)/1 "Archivo", sans-serif; letter-spacing: -.04em; }
 .hero p { max-width: 58ch; margin: 0 0 8px; }
-.note { margin-top: 12px; padding-top: 10px; border-top: 1px solid currentColor; font: 500 .76rem "DM Mono", monospace; }
+.note { margin-top: 12px; padding-top: 10px; border-top: 1px solid currentColor; font: 500 0.90rem "Archivo", system-ui, sans-serif; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
-.spec, .ncard { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 15px; background: var(--surface); box-shadow: 0 5px 22px #00000008; }
+.spec, .ncard { min-width: 0; padding: 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .spec { cursor: pointer; }
-.spec h3 { margin: 10px 0 4px; font: 800 1.65rem/1.05 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; }
+.spec h3 { margin: 10px 0 4px; font: 800 1.65rem/1.05 "Archivo", sans-serif; letter-spacing: -.035em; }
 .ncard { margin-top: 14px; }
 .ncard .top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .ncard canvas { display: block; width: 100%; margin-top: 10px; }
 .row { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 13px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
-.tile { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 10px; background: var(--accent); color: var(--accent-contrast); font: 800 .95rem "Bricolage Grotesque", sans-serif; }
-.tile.sq { background: var(--surface-soft); color: var(--text); font: 600 .62rem "DM Mono", monospace; }
+.tile { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 6px; background: var(--accent); color: var(--accent-contrast); font: 800 .95rem "Archivo", sans-serif; }
+.tile.sq { background: var(--surface-soft); color: var(--text); font: 600 0.76rem "Archivo", system-ui, sans-serif; }
 .mid { flex: 1 1 auto; min-width: 0; }
 .mid b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta { color: var(--muted); font: 400 .74rem/1.5 "DM Mono", monospace; }
+.meta { color: var(--muted); font: 400 .74rem/1.5 "Archivo", monospace; }
 .end { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; min-width: 0; }
 .stars { color: #d99a16; font-size: .8rem; letter-spacing: 1px; }
-.chip { display: inline-flex; align-items: center; min-height: 23px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font: 600 .62rem "DM Mono", monospace; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; min-height: 23px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); font: 600 0.76rem "Archivo", system-ui, sans-serif; white-space: nowrap; }
 .s1,.c1,.chip.ok { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .s2,.c0,.hit { background: var(--surface-soft); color: var(--text); border-color: var(--border); }
 .s3,.c2 { color: var(--muted); border-color: var(--border); text-decoration: line-through; }
 .chip.ko { background: var(--danger); color: #fff; border-color: var(--danger); }
-input, select, textarea { min-width: 0; max-width: 100%; padding: 11px 13px; border: 1px solid var(--border); border-radius: 10px; outline: 0; background: var(--surface); color: var(--text); transition: border-color .15s, box-shadow .15s; }
+input, select, textarea { min-width: 0; max-width: 100%; padding: 11px 13px; border: 1px solid var(--border); border-radius: 6px; outline: 0; background: var(--surface); color: var(--text); transition: border-color .15s, box-shadow .15s; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: .8; }
 .bar { display: flex; align-items: center; gap: 9px; min-width: 0; margin-bottom: 12px; }
 .bar input { flex: 1 1 auto; }
-.btn, .ghost, .mini { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; font: 700 .72rem "DM Mono", monospace; letter-spacing: .045em; text-transform: uppercase; text-decoration: none; transition: transform .15s, filter .15s, background .15s; }
-.btn { padding: 11px 16px; background: var(--accent); color: var(--accent-contrast); box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 18%, transparent); }
+.btn, .ghost, .mini { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; font: 700 0.86rem "Archivo", system-ui, sans-serif; text-decoration: none; transition: transform .15s, filter .15s, background .15s; }
+.btn { padding: 11px 16px; background: var(--accent); color: var(--accent-contrast); }
 .btn.inv { background: var(--accent-contrast); color: var(--accent); border-color: var(--accent-contrast); }
 .ghost { padding: 10px 14px; border-color: var(--border); background: var(--surface); color: var(--text); }
-.mini { padding: 5px 9px; border-color: var(--border); background: transparent; color: var(--text); font-size: .65rem; }
-.btn:hover, .ghost:hover, .mini:hover { filter: brightness(.97); transform: translateY(-1px); }
+.mini { padding: 5px 9px; border-color: var(--border); background: transparent; color: var(--text); font-size: .8rem; }
+.btn:hover, .ghost:hover, .mini:hover { filter: brightness(.95); }
 .btn:active, .ghost:active, .mini:active { transform: translateY(0); }
 button:disabled { opacity: .55; cursor: not-allowed; transform: none !important; }
 .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 8px; }
-.chipb { padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; font: 600 .69rem "DM Mono", monospace; }
+.chipb { padding: 7px 12px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font: 600 0.83rem "Archivo", system-ui, sans-serif; }
 .chipb.on { border-color: var(--text); background: var(--text); color: var(--bg); }
 .prio { flex: 0 0 6px; width: 6px; height: 36px; border-radius: 6px; background: var(--border); }
 .p0 { background: var(--accent); } .p1 { background: var(--success); }
 dl { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 5px 12px; margin: 12px 0 0; font-size: .85rem; }
-dt { color: var(--muted); font: 500 .69rem "DM Mono", monospace; text-transform: uppercase; }
+dt { color: var(--muted); font: 500 0.83rem "Archivo", system-ui, sans-serif; }
 dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
 .barrow { display: grid; grid-template-columns: minmax(80px, 120px) minmax(40px, 1fr) 58px; align-items: center; gap: 10px; margin: 9px 0; font-size: .84rem; }
 .barrow i { display: block; height: 9px; overflow: hidden; border-radius: 99px; background: var(--surface-soft); }
 .barrow u { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .barrow b { text-align: right; font-weight: 600; }
 .empty { margin: 12px 0; color: var(--muted); }
-label { display: block; margin: 0 0 10px; color: var(--muted); font: 600 .68rem "DM Mono", monospace; letter-spacing: .055em; text-transform: uppercase; }
-label input, label select, label textarea, textarea { display: block; width: 100%; margin-top: 5px; font: 400 15px "DM Sans", system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+label { display: block; margin: 0 0 10px; color: var(--muted); font: 600 0.82rem "Archivo", system-ui, sans-serif; }
+label input, label select, label textarea, textarea { display: block; width: 100%; margin-top: 5px; font: 400 15px "Archivo", system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
 .acts { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
 .gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-top: 14px; }
-.cap { position: relative; display: block; aspect-ratio: 16/9; overflow: hidden; border-radius: 10px; background: var(--surface-soft); cursor: pointer; }
+.cap { position: relative; display: block; aspect-ratio: 16/9; overflow: hidden; border-radius: 6px; background: var(--surface-soft); cursor: pointer; }
 .cap img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cap .vid { display: grid; width: 100%; height: 100%; place-items: center; background: var(--text); color: var(--bg); font-size: 1.6rem; }
-.cap span { position: absolute; right: 0; bottom: 0; left: 0; overflow: hidden; padding: 5px 7px; background: #000a; color: #fff; font: 500 .64rem "DM Mono", monospace; text-overflow: ellipsis; white-space: nowrap; }
+.cap span { position: absolute; right: 0; bottom: 0; left: 0; overflow: hidden; padding: 5px 7px; background: #000a; color: #fff; font: 500 0.78rem "Archivo", system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 a.cap { text-decoration: none; }
 .lk { display: inline-flex; align-items: center; gap: 3px; }
 a { color: var(--accent); }
 img.tile { object-fit: cover; }
 .who { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
 .who img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
-.who h3 { margin: 0; font: 800 1.8rem/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; }
+.who h3 { margin: 0; font: 800 1.8rem/1 "Archivo", sans-serif; letter-spacing: -.035em; }
 .pb { width: 80px; height: 8px; overflow: hidden; border-radius: 99px; background: var(--surface-soft); }
 .pb u { display: block; height: 100%; background: var(--accent); }
-pre.raw { max-height: 320px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); font: 400 .7rem "DM Mono", monospace; white-space: pre-wrap; word-break: break-all; }
-dialog { width: min(520px, calc(100% - 28px)); max-height: calc(100% - 32px); padding: 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: 0 20px 70px #0003; }
+pre.raw { max-height: 320px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-soft); font: 400 .75rem ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+dialog { width: min(520px, calc(100% - 28px)); max-height: calc(100% - 32px); padding: 22px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
 dialog.wide { width: min(960px, calc(100% - 28px)); }
-dialog::backdrop { background: #07100999; backdrop-filter: blur(3px); }
-dialog h3 { margin: 0 0 14px; font: 800 1.45rem "Bricolage Grotesque", sans-serif; letter-spacing: -.025em; }
+dialog::backdrop { background: #000000a0; }
+dialog h3 { margin: 0 0 14px; font: 800 1.45rem "Archivo", sans-serif; letter-spacing: -.025em; }
 footer { margin-top: 28px; }
 .settings-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
 .theme-picker { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.settings-label { margin-right: 3px; color: var(--muted); font: 600 .68rem "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
+.settings-label { margin-right: 3px; color: var(--muted); font: 600 0.82rem "Archivo", system-ui, sans-serif; }
 .theme-choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); }
 #authGate { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 22px; background: var(--bg); }
-#authForm { width: min(440px, 100%); padding: clamp(22px, 5vw, 34px); border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: 0 24px 80px #0002; }
-#authForm .auth-brand { margin-bottom: 8px; font: 800 2.35rem/1 "Bricolage Grotesque", system-ui; letter-spacing: -.06em; }
+#authForm { width: min(440px, 100%); padding: clamp(22px, 5vw, 34px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+#authForm .auth-brand { margin-bottom: 8px; font: 800 2.35rem/1 "Archivo", system-ui; letter-spacing: -.06em; }
 #authForm input { width: 100%; margin: 7px 0 15px; padding: 13px 14px; }
 #authForm .btn, #authForm .ghost { width: 100%; min-height: 46px; }
 #authSwitch { margin-top: 9px; }
@@ -1038,8 +1037,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (min-width: 1000px) {
   main { display: grid; grid-template-columns: 238px minmax(0, 1fr); column-gap: 34px; align-items: start; }
   header { grid-column: 1 / -1; }
-  nav { position: sticky; top: 20px; flex-direction: column; gap: 5px; overflow: visible; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 15px; background: var(--surface); box-shadow: 0 5px 22px #00000008; }
-  nav button { width: 100%; padding: 12px 13px; border: 0; border-radius: 9px; text-align: left; }
+  nav { position: sticky; top: 20px; flex-direction: column; gap: 5px; overflow: visible; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  nav button { width: 100%; padding: 12px 13px; border: 0; border-radius: 6px; text-align: left; }
   nav button.on { border: 0; background: color-mix(in srgb, var(--accent) 10%, transparent); }
   #app { grid-column: 2; grid-row: 2; }
   #mainApp > section, #mainApp > footer { grid-column: 2; }
@@ -1051,13 +1050,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 699px) {
   main { width: 100%; padding: 16px 14px calc(100px + env(safe-area-inset-bottom, 0px)); }
   header { align-items: center; padding-bottom: 14px; margin-bottom: 14px; }
-  .mark { font-size: clamp(2.15rem, 10vw, 2.8rem); }
+  .mark { font-size: clamp(1.6rem, 7vw, 2rem); }
   .date { max-width: 46%; font-size: .62rem; }
-  nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 100; display: flex; gap: 0; margin: 0; padding: 5px 4px env(safe-area-inset-bottom, 0px); border: 0; border-top: 1px solid var(--border); background: var(--surface); box-shadow: 0 -8px 28px #00000012; }
-  nav button { flex: 1 1 0; min-width: 0; padding: 11px 5px 9px; border: 0; border-top: 3px solid transparent; border-radius: 0; font-size: .58rem; text-align: center; white-space: normal; }
+  nav { position: fixed; right: 0; bottom: 0; left: 0; z-index: 100; display: flex; gap: 0; margin: 0; padding: 5px 4px env(safe-area-inset-bottom, 0px); border: 0; border-top: 1px solid var(--border); background: var(--surface); }
+  nav button { flex: 1 1 0; min-width: 0; padding: 11px 5px 9px; border: 0; border-top: 3px solid transparent; border-radius: 0; font-size: .7rem; text-align: center; white-space: normal; }
   nav button.on { border: 0; border-top: 3px solid var(--accent); border-radius: 0; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-  .stat { padding: 13px; }
+  .stat { padding: 10px 0 0; }
   .stat b { font-size: 1.7rem; }
   .grid2, .cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .bar { flex-wrap: wrap; }
@@ -1073,15 +1072,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .who h3 { font-size: 1.5rem; overflow-wrap: anywhere; }
   .acts { flex-wrap: wrap; }
   .btn, .ghost { min-height: 42px; padding: 11px 13px; }
-  dialog, dialog.wide { width: 100%; max-width: none; max-height: 92%; margin: auto 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; }
+  dialog, dialog.wide { width: 100%; max-width: none; max-height: 92%; margin: auto 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px)); border-radius: 8px 8px 0 0; }
   #mainApp > section { margin-top: 16px !important; padding: 14px !important; }
   .settings-bar { justify-content: space-between; margin-bottom: 8px; }
 }
 @media (max-width: 380px) {
   main { padding-right: 11px; padding-left: 11px; }
-  .stat { padding: 11px; }
+  .stat { padding: 10px 0 0; }
   .stat b { font-size: 1.5rem; }
-  nav button { font-size: .54rem; }
+  nav button { font-size: .66rem; }
   .tile { flex-basis: 36px; width: 36px; height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1105,7 +1104,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 <nav id="nav"></nav>
 <div id="app"></div>
 <section style="margin:20px 0;padding:16px;border:1px solid var(--ln);border-radius:14px;background:var(--card)">
- <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><b>Mon compte · <span id="accountName"></span></b><button class="ghost" id="logoutBtn" type="button">Déconnexion</button></div>
+ <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><b>Mon compte : <span id="accountName"></span></b><button class="ghost" id="logoutBtn" type="button">Déconnexion</button></div>
  <p class="meta">Chaque compte utilise sa propre clé OpenXBL. Elle est chiffrée dans la base de données et n’est jamais partagée avec les autres comptes.</p>
  <div class="bar"><input id="xblKeyInput" type="password" autocomplete="off" placeholder="Ta clé API OpenXBL" style="flex:1;min-width:220px"><button class="btn" id="saveXblKey" type="button">Enregistrer la clé</button></div><p class="meta" id="xblKeyStatus"></p>
 </section>
@@ -1140,7 +1139,7 @@ var has=function(v){return v!==""&&v!=null};
 var sum=function(a){return a.reduce(function(t,x){return t+(Number(x)||0)},0)};
 var eur=function(n){return has(n)?Number(n).toLocaleString("fr-FR")+" €":"—"};
 var O=function(a){return a.map(function(x){return typeof x==="string"?[x,x]:x})};
-var cl=function(c){return c.model+(c.name?" · "+c.name:"")};
+var cl=function(c){return c.model+(c.name?", "+c.name:"")};
 function cname(id){var c=S.consoles.filter(function(c){return c.id===id})[0];return c?cl(c):""}
 function consOpts(first){return O(first).concat(S.consoles.filter(function(c){return c.st!=="Vendue"}).map(function(c){return[c.id,cl(c)]}))}
 function dataObj(){return{consoles:S.consoles,games:S.games,wish:S.wish,gear:S.gear,perf:S.perf,ign:S.ign,links:S.links,lastRef:S.lastRef,budget:S.budget,subs:S.subs,agenda:S.agenda,chal:S.chal,hist:S.hist,wlim:S.wlim,mbps:S.mbps,gsgoal:S.gsgoal,cards:S.cards,ps:S.ps,trash:S.trash,mig:S.mig}}
@@ -1164,7 +1163,7 @@ return{t:"Matériel",f:[["name","Nom","txt"],["cat","Catégorie","sel",O(CATS.ma
 }
 function openForm(kind,id){
 var sp=spec(kind),it=id?S[LIST[kind]].filter(function(x){return x.id===id})[0]||{}:{};ED={kind:kind,id:id||null};
-var h='<h3>'+(id?"Modifier":"Ajouter")+' · '+sp.t+'</h3>';
+var h='<h3>'+(id?"Modifier":"Ajouter")+', '+sp.t+'</h3>';
 sp.f.forEach(function(f){var v=it[f[0]];
 h+='<label>'+f[1]+(f[2]==="sel"?'<select id="f_'+f[0]+'">'+f[3].map(function(o){return'<option value="'+esc(o[0])+'"'+(String(v==null?"":v)===String(o[0])?" selected":"")+'>'+esc(o[1])+'</option>'}).join("")+'</select>':'<input id="f_'+f[0]+'" type="'+(f[2]==="num"?"number":f[2]==="date"?"date":f[2]==="url"?"url":"text")+'" value="'+esc(v)+'"'+(f[2]==="num"?' min="0" step="any" inputmode="decimal"':'')+'>')+'</label>'});
 h+='<div class="acts">'+(id?'<button class="ghost" data-a="del">Supprimer</button>':'')+'<span style="flex:1"></span><button class="ghost" data-a="close">Annuler</button><button class="btn" data-a="save">Enregistrer</button></div>';
@@ -1185,22 +1184,22 @@ $("#dlg").showModal();
 
 function tile(t){var h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))%360;return'<div class="tile" style="background:hsl('+h+' 38% 40%)">'+esc(t.trim().slice(0,2).toUpperCase())+'</div>'}
 function gameRow(g){
-var meta=[cname(g.con),g.fmt,has(g.price)?eur(g.price):"",g.xb&&g.xb.at?g.xb.a+"/"+g.xb.at+" succès · "+g.xb.pct+"%":"",g.note||"",g.tags||"",g.loan?"prêté à "+g.loan:"",Number(g.price)&&Number(g.h)>=1?(Number(g.price)/Number(g.h)).toFixed(1)+" €/h":"",g.xb&&g.xb.pct>=5&&g.xb.pct<100&&Number(g.h)>=2?"~"+Math.round(g.h/(g.xb.pct/100)-g.h)+" h restantes":"",S.mbps&&Number(g.go)&&g.inst!=="1"?"≈ "+dlt(g)+" à télécharger":""].filter(Boolean).map(esc).join(" · ");
+var meta=[cname(g.con),g.fmt,has(g.price)?eur(g.price):"",g.xb&&g.xb.at?g.xb.a+"/"+g.xb.at+" succès, "+g.xb.pct+"%":"",g.note||"",g.tags||"",g.loan?"prêté à "+g.loan:"",Number(g.price)&&Number(g.h)>=1?(Number(g.price)/Number(g.h)).toFixed(1)+" €/h":"",g.xb&&g.xb.pct>=5&&g.xb.pct<100&&Number(g.h)>=2?"~"+Math.round(g.h/(g.xb.pct/100)-g.h)+" h restantes":"",S.mbps&&Number(g.go)&&g.inst!=="1"?"≈ "+dlt(g)+" à télécharger":""].filter(Boolean).map(esc).join(", ");
 return'<div class="row" data-a="edit" data-k="game" data-id="'+g.id+'">'+gtile(g)+'<div class="mid"><b>'+esc(g.t)+'</b><span class="meta">'+meta+'</span></div><div class="end">'+(Number(g.stars)?'<span class="stars">'+"★".repeat(Number(g.stars))+'</span>':'')+(g.h?'<span class="meta hm">'+g.h+' h</span>':'')+(g.st==="En cours"?'<button class="mini" data-a="h" data-id="'+g.id+'">+1 h</button>':'')+'<span class="chip s'+ST_G.indexOf(g.st)+'">'+esc(g.st)+'</span></div></div>';
 }
 function wishRow(w){
 var p=[cname(w.con)];if(has(w.tgt))p.push("cible "+eur(w.tgt));if(w.why)p.push(w.why);if(has(w.cur))p.push("actuel "+eur(w.cur));if(w.date){var dd=Math.ceil((new Date(w.date)-Date.now())/864e5);p.push(dd>0?"sortie dans "+dd+" j":dd===0?"sortie aujourd’hui":"sorti")}if(w.hist&&w.hist.length>1)p.push("min "+eur(Math.min.apply(null,w.hist.map(function(h){return h.p}))));
-return'<div class="row" data-a="edit" data-k="wish" data-id="'+w.id+'"><div class="prio p'+Math.max(0,PR.indexOf(w.prio))+'"></div>'+(w.img?'<img class="tile" src="'+esc(w.img)+'" alt="">':'')+'<div class="mid"><b>'+esc(w.t)+'</b><span class="meta">'+p.filter(Boolean).map(esc).join(" · ")+'</span></div><div class="end">'+spk(w.hist)+dropChip(w)+(hitP(w)?'<span class="chip hit">Prix atteint</span>':'')+(/^https?:/i.test(w.url||"")?'<a data-a="none" class="meta" href="'+esc(w.url)+'" target="_blank" rel="noopener">Voir</a>':'')+'<button class="mini" data-a="bought" data-id="'+w.id+'">Acheté</button></div></div>';
+return'<div class="row" data-a="edit" data-k="wish" data-id="'+w.id+'"><div class="prio p'+Math.max(0,PR.indexOf(w.prio))+'"></div>'+(w.img?'<img class="tile" src="'+esc(w.img)+'" alt="">':'')+'<div class="mid"><b>'+esc(w.t)+'</b><span class="meta">'+p.filter(Boolean).map(esc).join(", ")+'</span></div><div class="end">'+spk(w.hist)+dropChip(w)+(hitP(w)?'<span class="chip hit">Prix atteint</span>':'')+(/^https?:/i.test(w.url||"")?'<a data-a="none" class="meta" href="'+esc(w.url)+'" target="_blank" rel="noopener">Voir</a>':'')+'<button class="mini" data-a="bought" data-id="'+w.id+'">Acheté</button></div></div>';
 }
 function gearRow(g){
-return'<div class="row" data-a="edit" data-k="gear" data-id="'+g.id+'"><div class="tile sq">'+esc(g.cat.slice(0,3).toUpperCase())+'</div><div class="mid"><b>'+esc(g.name)+'</b><span class="meta">'+esc(g.cat+(g.con?" · "+cname(g.con):"")+(g.loc?" · "+g.loc:"")+(g.sn?" · S/N "+g.sn:"")+(g.warr?" · garantie "+(dleft(g.warr)<0?"expirée":"encore "+dleft(g.warr)+" j"):""))+'</span></div><div class="end"><span class="meta">'+eur(g.price)+'</span></div></div>';
+return'<div class="row" data-a="edit" data-k="gear" data-id="'+g.id+'"><div class="tile sq">'+esc(g.cat.slice(0,3).toUpperCase())+'</div><div class="mid"><b>'+esc(g.name)+'</b><span class="meta">'+esc(g.cat+(g.con?", "+cname(g.con):"")+(g.loc?", "+g.loc:"")+(g.sn?", S/N "+g.sn:"")+(g.warr?", garantie "+(dleft(g.warr)<0?"expirée":"encore "+dleft(g.warr)+" j"):""))+'</span></div><div class="end"><span class="meta">'+eur(g.price)+'</span></div></div>';
 }
 function nextCard(){
-if(!S.consoles.length&&!S.gear.length)return'<div class="hero"><small>Prochaine étape</small><p style="margin-top:8px">Ajoute ta console et ton matériel pour recevoir une recommandation.</p><button class="btn inv" data-a="add" data-k="console">Ajouter ma console</button></div>';
+if(!S.consoles.length&&!S.gear.length)return'<div class="hero"><p style="margin-top:8px">Ajoute ta console et ton matériel pour recevoir une recommandation.</p><button class="btn inv" data-a="add" data-k="console">Ajouter ma console</button></div>';
 var st=steps();
-if(!st.length)return'<div class="hero"><small>Prochaine étape</small><h3>Setup complet</h3><p>Rien à ajouter pour l’instant.</p></div>';
+if(!st.length)return'<div class="hero"><h3>Setup complet</h3><p>Rien à ajouter pour l’instant.</p></div>';
 var n=st[0],ex=n.k==="Console"?S.consoles.filter(function(c){return c.st==="Prévue"}).map(function(c){return"Prévue : "+cl(c)+(has(c.price)?" ("+eur(c.price)+")":"")}):S.gear.filter(function(g){return g.st==="Souhaité"&&g.cat===n.k}).map(function(g){return"Dans ta liste : "+g.name+(has(g.price)?" ("+eur(g.price)+")":"")});
-return'<div class="hero"><small>Prochaine étape</small><h3>'+n.k+'</h3><p>'+esc(n.tip)+'</p>'+ex.map(function(e){return'<div class="note">'+esc(e)+'</div>'}).join("")+'</div>';
+return'<div class="hero"><h3>'+n.k+'</h3><p>'+esc(n.tip)+'</p>'+ex.map(function(e){return'<div class="note">'+esc(e)+'</div>'}).join("")+'</div>';
 }
 function gameList(){
 var l=S.games.filter(function(g){return(S.fs==="Tous"||g.st===S.fs)&&(!S.q||(g.t+" "+(g.tags||"")+" "+(g.saga||"")).toLowerCase().indexOf(S.q.toLowerCase())>=0)}),so=S.sort;
@@ -1218,17 +1217,17 @@ return h;
 var GENRES=["Action","Aventure","RPG","FPS","Course","Sport","Stratégie","Plateforme","Combat","Simulation","Horreur","Puzzle","Autre"];
 function dleft(x){return x?Math.ceil((new Date(x)-Date.now())/864e5):null}
 function subRows(){return S.subs.length?S.subs.slice().sort(function(a,b){return String(a.next||"9").localeCompare(String(b.next||"9"))}).map(function(x){var d=dleft(x.next);return'<div class="row" data-a="edit" data-k="sub" data-id="'+x.id+'"><div class="tile sq">'+esc(String(x.name).slice(0,3).toUpperCase())+'</div><div class="mid"><b>'+esc(x.name)+'</b><span class="meta">'+(d==null?"":d<0?"échéance dépassée":d===0?"paiement aujourd’hui":"prochain paiement dans "+d+" j")+'</span></div><div class="end"><b>'+eur(x.price)+'</b></div></div>'}).join(""):'<p class="empty">Aucun abonnement.</p>'}
-function subLine(){if(!S.subs.length)return"";var t=sum(S.subs.map(function(x){return x.price})),n=S.subs.filter(function(x){return x.next}).sort(function(a,b){return a.next<b.next?-1:1})[0],d=n?dleft(n.next):null;return'<p class="meta" style="margin-top:8px'+(d!=null&&d<=3?";color:#c0392b;font-weight:700":"")+'">Abonnements : '+eur(t)+' / mois'+(n?' · prochain : '+esc(n.name)+(d<0?" (échéance dépassée)":" dans "+d+" j"):"")+'</p>'}
+function subLine(){if(!S.subs.length)return"";var t=sum(S.subs.map(function(x){return x.price})),n=S.subs.filter(function(x){return x.next}).sort(function(a,b){return a.next<b.next?-1:1})[0],d=n?dleft(n.next):null;return'<p class="meta" style="margin-top:8px'+(d!=null&&d<=3?";color:#c0392b;font-weight:700":"")+'">Abonnements : '+eur(t)+' / mois'+(n?', prochain : '+esc(n.name)+(d<0?" (échéance dépassée)":" dans "+d+" j"):"")+'</p>'}
 function cleanList(){var l=S.games.filter(function(g){return g.inst==="1"&&Number(g.go)}).sort(function(a,b){return Number(b.go)/((Number(b.h)||0)+1)-Number(a.go)/((Number(a.h)||0)+1)}).slice(0,6);
 if(!l.length)return'<h2>Quoi désinstaller ?</h2><p class="empty">Marque des jeux « Installé » avec leur taille en Go (dans la fiche du jeu) pour avoir des conseils.</p>';
-return'<h2>Quoi désinstaller ?</h2><p class="meta">Les plus gros et les moins joués d’abord.</p>'+l.map(function(g){return'<div class="row" data-a="edit" data-k="game" data-id="'+g.id+'">'+gtile(g)+'<div class="mid"><b>'+esc(g.t)+'</b><span class="meta">'+(Number(g.h)||0)+' h jouées'+(cname(g.con)?" · "+esc(cname(g.con)):"")+'</span></div><div class="end"><b>'+g.go+' Go</b></div></div>'}).join("")}
+return'<h2>Quoi désinstaller ?</h2><p class="meta">Les plus gros et les moins joués d’abord.</p>'+l.map(function(g){return'<div class="row" data-a="edit" data-k="game" data-id="'+g.id+'">'+gtile(g)+'<div class="mid"><b>'+esc(g.t)+'</b><span class="meta">'+(Number(g.h)||0)+' h jouées'+(cname(g.con)?", "+esc(cname(g.con)):"")+'</span></div><div class="end"><b>'+g.go+' Go</b></div></div>'}).join("")}
 function opts(first,a){return'<option value="">'+first+'</option>'+a.map(function(x){return'<option>'+esc(x)+'</option>'}).join("")}
 function pickBar(){return'<div class="bar" style="margin-top:14px"><select id="pm">'+opts("Tous modes",["Solo","Coop","Multijoueur"])+'</select><select id="pg">'+opts("Tous genres",GENRES)+'</select><select id="pd">'+opts("Toutes durées",["Court","Moyen","Long"])+'</select><button class="btn" data-a="pick">Quoi jouer ?</button></div><p class="meta" id="pickr"></p>'}
 var MEMS=null;
-function showMem(){var el=$("#mem");if(!el||!MEMS||!MEMS.length)return;var c=MEMS[Math.floor(Math.random()*MEMS.length)];el.innerHTML='<h2>Souvenir du jour</h2><div class="cap" style="max-width:560px"><img src="'+esc(c.thumb||c.url)+'" alt=""><span>'+esc(c.title)+(c.date?" · "+esc(String(c.date).slice(0,10)):"")+'</span></div><div class="bar" style="margin-top:8px"><button class="ghost" data-a="mem">Une autre</button></div>'}
+function showMem(){var el=$("#mem");if(!el||!MEMS||!MEMS.length)return;var c=MEMS[Math.floor(Math.random()*MEMS.length)];el.innerHTML='<h2>Souvenir du jour</h2><div class="cap" style="max-width:560px"><img src="'+esc(c.thumb||c.url)+'" alt=""><span>'+esc(c.title)+(c.date?", "+esc(String(c.date).slice(0,10)):"")+'</span></div><div class="bar" style="margin-top:8px"><button class="ghost" data-a="mem">Une autre</button></div>'}
 function loadMem(){if(MEMS)return showMem();api("dvr/screenshots").then(function(r){if(!r.ok)return;MEMS=find(r.data,function(o){return o.screenshotId}).map(function(o){return norm(o,"img")}).filter(function(c){return c.url||c.thumb});showMem()})}
 function agendaBlock(){var l=S.agenda.filter(function(a){return a.date}).sort(function(a,b){return a.date<b.date?-1:1}).slice(0,5);
-return'<h2>Agenda</h2>'+(l.length?l.map(function(a){var d=dleft(a.date);return'<div class="row" data-a="edit" data-k="ag" data-id="'+a.id+'"><div class="mid"><b>'+esc(a.t)+'</b><span class="meta">'+esc(a.type||"")+' · '+(d<0?"en retard de "+(-d)+" j":d===0?"aujourd’hui":"dans "+d+" j")+'</span></div><div class="end">'+(Number(a.rep)?'<button class="mini" data-a="agdone" data-id="'+a.id+'">Fait</button>':'')+'</div></div>'}).join(""):'<p class="empty">Rien de prévu (soirée jeu, soldes, entretien…).</p>')+'<div class="bar" style="margin-top:8px"><button class="ghost" data-a="add" data-k="ag">+ Agenda</button></div>'}
+return'<h2>Agenda</h2>'+(l.length?l.map(function(a){var d=dleft(a.date);return'<div class="row" data-a="edit" data-k="ag" data-id="'+a.id+'"><div class="mid"><b>'+esc(a.t)+'</b><span class="meta">'+esc(a.type||"")+', '+(d<0?"en retard de "+(-d)+" j":d===0?"aujourd’hui":"dans "+d+" j")+'</span></div><div class="end">'+(Number(a.rep)?'<button class="mini" data-a="agdone" data-id="'+a.id+'">Fait</button>':'')+'</div></div>'}).join(""):'<p class="empty">Rien de prévu (soirée jeu, soldes, entretien…).</p>')+'<div class="bar" style="margin-top:8px"><button class="ghost" data-a="add" data-k="ag">+ Agenda</button></div>'}
 function challBlock(){var c=S.chal;if(!c)return'<div class="bar"><button class="ghost" data-a="chal">Challenge backlog</button></div>';var f=S.games.filter(function(g){return g.fin&&g.fin>=c.start}).length,d=dleft(c.date);return'<h2>Challenge backlog</h2>'+br("Jeux terminés",Math.min(100,f/c.n*100),f+" / "+c.n)+'<p class="meta">'+(d<0?"Date dépassée":"Encore "+d+" j")+' <button class="mini" data-a="chal">Modifier</button></p>'}
 function lk(x){return x.getFullYear()+"-"+("0"+(x.getMonth()+1)).slice(-2)+"-"+("0"+x.getDate()).slice(-2)}
 function loadWeeks(){var el=$("#wk");if(!el)return;fetch("/api/playtime").then(function(r){return r.json()}).then(function(d){var days=d.d||{},k=Object.keys(days).sort();if(!k.length){el.innerHTML="";return}
@@ -1242,7 +1241,7 @@ el.innerHTML='<h2>Heures par semaine</h2>'+ws.map(function(w){return br("Sem. "+
 function dlt(g){var m=Math.round(Number(g.go)*8000/S.mbps/60);return m<60?m+" min":Math.floor(m/60)+" h "+("0"+m%60).slice(-2)}
 function dropChip(w){var h=w.hist||[];if(h.length<2)return"";var a=h[h.length-2].p,b=h[h.length-1].p;return b<a?'<span class="chip s2">▼ '+Math.round((a-b)/a*100)+'%</span>':""}
 function dupBanner(){var c={};S.games.forEach(function(g){var k=String(g.t).trim().toLowerCase();c[k]=(c[k]||0)+1});var d=Object.keys(c).filter(function(k){return c[k]>1});return d.length?'<p class="meta" style="color:#c0392b">Doublons possibles : '+d.map(esc).join(", ")+'</p>':""}
-function cardSection(){var t=sum(S.cards.map(function(c){return c.bal}));return'<h2>Cartes cadeaux · '+eur(t)+'</h2>'+(S.cards.length?S.cards.map(function(c){var d=dleft(c.exp);return'<div class="row" data-a="edit" data-k="card" data-id="'+c.id+'"><div class="tile sq">'+esc(String(c.name).slice(0,3).toUpperCase())+'</div><div class="mid"><b>'+esc(c.name)+'</b><span class="meta">'+(d==null?"":d<0?"expirée":"expire dans "+d+" j")+'</span></div><div class="end"><b>'+eur(c.bal)+'</b></div></div>'}).join(""):'<p class="empty">Aucune carte.</p>')+'<div class="bar" style="margin-top:8px"><button class="btn" data-a="add" data-k="card">+ Carte</button></div>'}
+function cardSection(){var t=sum(S.cards.map(function(c){return c.bal}));return'<h2>Cartes cadeaux : '+eur(t)+'</h2>'+(S.cards.length?S.cards.map(function(c){var d=dleft(c.exp);return'<div class="row" data-a="edit" data-k="card" data-id="'+c.id+'"><div class="tile sq">'+esc(String(c.name).slice(0,3).toUpperCase())+'</div><div class="mid"><b>'+esc(c.name)+'</b><span class="meta">'+(d==null?"":d<0?"expirée":"expire dans "+d+" j")+'</span></div><div class="end"><b>'+eur(c.bal)+'</b></div></div>'}).join(""):'<p class="empty">Aucune carte.</p>')+'<div class="bar" style="margin-top:8px"><button class="btn" data-a="add" data-k="card">+ Carte</button></div>'}
 function psBlock(){return'<h2>Mes pseudos</h2><div class="chips">'+S.ps.map(function(p){return'<span class="lk"><span class="chipb">'+esc(p.name)+' : '+esc(p.tag)+'</span><button class="mini" data-a="edit" data-k="ps" data-id="'+p.id+'">✎</button></span>'}).join("")+'<button class="chipb" data-a="add" data-k="ps">+ Pseudo</button></div>'}
 var MIG=["Lister les accessoires à garder (manettes, casque, stockage externe)","Vérifier que tes jeux importants sont compatibles avec la Series X","Prévoir un stockage (SSD ou carte d’extension) si besoin","Sauvegarder tes captures et ta progression","Vérifier que ton écran exploite la Series X (4K, 120 Hz, HDMI 2.1)","Décider : revendre ou garder ton ancienne console"];
 function migBlock(){var go=sum(S.games.filter(function(g){return g.inst==="1"}).map(function(g){return g.go}));return'<h2>Plan de migration vers la Series X</h2>'+MIG.map(function(t,i){return'<div class="row" data-a="mig" data-i="'+i+'"><div class="tile sq">'+(S.mig[i]?"✓":"")+'</div><div class="mid"><b'+(S.mig[i]?' style="text-decoration:line-through;opacity:.6"':'')+'>'+esc(t)+'</b></div></div>'}).join("")+'<p class="meta">Tes jeux installés occupent environ '+go+' Go : prévois au moins ça.</p>'}
@@ -1258,7 +1257,7 @@ var ln=S.links.filter(function(l){return /^https?:/i.test(l.url||"")}).map(funct
 return'<input id="gs" placeholder="Rechercher partout ( / )" style="width:100%;margin-top:14px"><div id="gres"></div><div id="now" style="margin-top:12px"></div>'+pickBar()+'<div class="chips">'+ln+'<button class="chipb" data-a="add" data-k="link">+ Lien</button></div><div id="mem"></div><div id="epic"></div>'+(up.length?'<h2>Prochaines sorties</h2>'+up.map(wishRow).join(""):"")+'<h2>Budget</h2>'+bd+subLine()+'<div class="bar"><button class="ghost" data-a="bud">Budget mensuel</button><button class="ghost" data-a="wl">Limite d’heures</button><button class="ghost" data-a="gsg">Objectif gamerscore</button></div><div id="wlim"></div>'+gsBlock()+queueBlock()+agendaBlock()+challBlock()+ago()}
 function loadEpic(){var el=$("#epic");if(!el)return;fetch("/api/epic").then(function(r){return r.json()}).then(function(d){if(!d.games||!d.games.length)return;
 var dt=function(x){return x?new Date(x).toLocaleDateString("fr-FR",{day:"numeric",month:"short"}):""};
-el.innerHTML='<h2>Gratuit sur Epic</h2><div class="gal">'+d.games.map(function(g){return'<a class="cap" data-a="none" href="'+esc(g.url)+'" target="_blank" rel="noopener">'+(g.image?'<img src="'+esc(g.image)+'" alt="" loading="lazy">':'')+'<span>'+(g.state==="now"?"Gratuit jusqu’au "+dt(g.end):"Dès le "+dt(g.start))+' · '+esc(g.title)+'</span></a>'}).join("")+'</div>'}).catch(function(){})}
+el.innerHTML='<h2>Gratuit sur Epic</h2><div class="gal">'+d.games.map(function(g){return'<a class="cap" data-a="none" href="'+esc(g.url)+'" target="_blank" rel="noopener">'+(g.image?'<img src="'+esc(g.image)+'" alt="" loading="lazy">':'')+'<span>'+(g.state==="now"?"Gratuit jusqu’au "+dt(g.end):"Dès le "+dt(g.start))+', '+esc(g.title)+'</span></a>'}).join("")+'</div>'}).catch(function(){})}
 function loadNow(){fetch("/api/playtime").then(function(r){return r.json()}).then(function(d){var ch=false;
 Object.keys(d.t||{}).forEach(function(n){var g=S.games.filter(function(x){return String(x.t).toLowerCase()===n.toLowerCase()})[0];if(!g)return;var nv=Math.round(d.t[n]/6)/10,dl=nv-(Number(g.th)||0);if(dl>0){g.h=Math.round(((Number(g.h)||0)+dl)*10)/10;g.th=nv;ch=true}});
 if(ch){persist();if(S.tab==="home")draw()}
@@ -1279,11 +1278,11 @@ return'<div class="spec" data-a="edit" data-k="console" data-id="'+c.id+'"><span
 }
 function vWish(){
 var ws=S.wsort||"prio",l=S.wish.slice().sort(function(a,b){return ws==="prix"?(Number(a.cur)||1e9)-(Number(b.cur)||1e9):ws==="date"?String(a.date||"9").localeCompare(String(b.date||"9")):ws==="recent"?(b.ts||0)-(a.ts||0):PR.indexOf(a.prio)-PR.indexOf(b.prio)||(b.ts||0)-(a.ts||0)});
-return'<div class="bar"><input id="wl" placeholder="Colle un lien produit (Amazon, Micromania, Xbox Store, Instant Gaming…)"><button class="btn" data-a="wlink">Ajouter</button><button class="ghost" data-a="wref">Actualiser les prix</button></div><p class="meta" id="wmsg"></p><div class="bar"><span class="meta" style="flex:1">Budget cible : '+eur(sum(S.wish.map(function(w){return w.tgt})))+' · Total actuel : '+eur(sum(S.wish.map(function(w){return w.cur})))+'</span><select id="ws">'+[["prio","Priorité"],["prix","Prix"],["date","Sortie"],["recent","Récents"]].map(function(o){return'<option value="'+o[0]+'"'+(ws===o[0]?" selected":"")+'>'+o[1]+'</option>'}).join("")+'</select><button class="btn" data-a="add" data-k="wish">+ Jeu</button></div>'+(l.length?l.map(wishRow).join(""):'<p class="empty">Ta wishlist est vide.</p>');
+return'<div class="bar"><input id="wl" placeholder="Colle un lien produit (Amazon, Micromania, Xbox Store, Instant Gaming…)"><button class="btn" data-a="wlink">Ajouter</button><button class="ghost" data-a="wref">Actualiser les prix</button></div><p class="meta" id="wmsg"></p><div class="bar"><span class="meta" style="flex:1">Budget cible : '+eur(sum(S.wish.map(function(w){return w.tgt})))+', Total actuel : '+eur(sum(S.wish.map(function(w){return w.cur})))+'</span><select id="ws">'+[["prio","Priorité"],["prix","Prix"],["date","Sortie"],["recent","Récents"]].map(function(o){return'<option value="'+o[0]+'"'+(ws===o[0]?" selected":"")+'>'+o[1]+'</option>'}).join("")+'</select><button class="btn" data-a="add" data-k="wish">+ Jeu</button></div>'+(l.length?l.map(wishRow).join(""):'<p class="empty">Ta wishlist est vide.</p>');
 }
 function vGear(){
 var o=ownedGear(),w=S.gear.filter(function(g){return g.st==="Souhaité"});
-return'<div class="bar"><span class="meta" style="flex:1">Valeur possédée : '+eur(sum(o.map(function(g){return g.price})))+'</span><button class="btn" data-a="add" data-k="gear">+ Matériel</button></div><h2>Possédé</h2>'+(o.length?o.map(gearRow).join(""):'<p class="empty">Aucun matériel.</p>')+'<h2>Souhaité · '+eur(sum(w.map(function(g){return g.price})))+'</h2>'+(w.length?w.map(gearRow).join(""):'<p class="empty">Rien dans ta liste.</p>')+'<h2>Abonnements · '+eur(sum(S.subs.map(function(x){return x.price})))+' / mois</h2>'+subRows()+'<div class="bar" style="margin-top:8px"><button class="btn" data-a="add" data-k="sub">+ Abonnement</button></div>'+cardSection();
+return'<div class="bar"><span class="meta" style="flex:1">Valeur possédée : '+eur(sum(o.map(function(g){return g.price})))+'</span><button class="btn" data-a="add" data-k="gear">+ Matériel</button></div><h2>Possédé</h2>'+(o.length?o.map(gearRow).join(""):'<p class="empty">Aucun matériel.</p>')+'<h2>Souhaité : '+eur(sum(w.map(function(g){return g.price})))+'</h2>'+(w.length?w.map(gearRow).join(""):'<p class="empty">Rien dans ta liste.</p>')+'<h2>Abonnements : '+eur(sum(S.subs.map(function(x){return x.price})))+' / mois</h2>'+subRows()+'<div class="bar" style="margin-top:8px"><button class="btn" data-a="add" data-k="sub">+ Abonnement</button></div>'+cardSection();
 }
 function vNext(){
 var st=steps();
@@ -1308,7 +1307,7 @@ if(pv.length)h+='<h2>Meilleur rapport qualité-prix</h2>'+pv.map(function(g,i){r
 if(tot||S.subs.length)h+='<p class="meta" style="margin-top:12px">'+(tot?"Soit environ "+(tot/24).toFixed(1)+" jours entiers de jeu. ":"")+(S.subs.length?"Abonnements : "+eur(sum(S.subs.map(function(x){return x.price}))*12)+" par an.":"")+'</p>';
 h+='<div id="wk"></div>';
 var rv=S.games.filter(function(g){return g.fmt==="Physique"&&(g.st==="Terminé"||g.st==="Abandonné")&&!Number(g.sold)});
-h+='<h2>À revendre</h2>'+(rv.length?rv.map(function(g){var q=encodeURIComponent(g.t);return'<div class="row" style="cursor:default">'+gtile(g)+'<div class="mid"><b>'+esc(g.t)+'</b><span class="meta">'+esc(g.st)+(has(g.price)?" · payé "+eur(g.price):"")+'</span></div><div class="end"><a class="meta" href="https://www.vinted.fr/catalog?search_text='+q+'" target="_blank" rel="noopener">Vinted</a><a class="meta" href="https://www.leboncoin.fr/recherche?text='+q+'" target="_blank" rel="noopener">Leboncoin</a></div></div>'}).join(""):'<p class="empty">Aucun jeu physique terminé à revendre.</p>');
+h+='<h2>À revendre</h2>'+(rv.length?rv.map(function(g){var q=encodeURIComponent(g.t);return'<div class="row" style="cursor:default">'+gtile(g)+'<div class="mid"><b>'+esc(g.t)+'</b><span class="meta">'+esc(g.st)+(has(g.price)?", payé "+eur(g.price):"")+'</span></div><div class="end"><a class="meta" href="https://www.vinted.fr/catalog?search_text='+q+'" target="_blank" rel="noopener">Vinted</a><a class="meta" href="https://www.leboncoin.fr/recherche?text='+q+'" target="_blank" rel="noopener">Leboncoin</a></div></div>'}).join(""):'<p class="empty">Aucun jeu physique terminé à revendre.</p>');
 var paid=sum(S.games.map(function(g){return g.price})),sold=sum(S.games.map(function(g){return g.sold}));
 if(sold)h+='<p class="meta">Jeux : '+eur(paid)+' dépensés, '+eur(sold)+' revendus, coût réel '+eur(paid-sold)+'.</p>';
 var gc={},fc={};S.games.forEach(function(g){var k=g.genre||"Non classé",f=g.fmt||"?";gc[k]=(gc[k]||0)+1;fc[f]=(fc[f]||0)+1});
@@ -1327,7 +1326,7 @@ var l=S.perf.slice().sort(function(a,b){return(b.ts||0)-(a.ts||0)}),by={};
 S.perf.forEach(function(p){(by[p.t]=by[p.t]||[]).push(Number(p.fps)||0)});
 var ks=Object.keys(by),h='<div class="bar"><span class="meta" style="flex:1">La Xbox n’a pas de compteur FPS intégré : note ce que le jeu affiche.</span><button class="btn" data-a="add" data-k="perf">+ Relevé</button></div>';
 if(ks.length)h+='<h2>FPS moyen par jeu</h2>'+ks.map(function(k){var a=by[k].reduce(function(t,x){return t+x},0)/by[k].length;return br(k,Math.min(100,a/120*100),Math.round(a)+" fps")}).join("");
-h+='<h2>Relevés</h2>'+(l.length?l.map(function(p){return'<div class="row" data-a="edit" data-k="perf" data-id="'+p.id+'">'+tile(p.t)+'<div class="mid"><b>'+esc(p.t)+'</b><span class="meta">'+[cname(p.con),p.res,p.mode,p.note].filter(Boolean).map(esc).join(" · ")+'</span></div><div class="end"><span class="chip s1">'+(has(p.fps)?p.fps+" fps":"—")+'</span></div></div>'}).join(""):'<p class="empty">Aucun relevé.</p>');
+h+='<h2>Relevés</h2>'+(l.length?l.map(function(p){return'<div class="row" data-a="edit" data-k="perf" data-id="'+p.id+'">'+tile(p.t)+'<div class="mid"><b>'+esc(p.t)+'</b><span class="meta">'+[cname(p.con),p.res,p.mode,p.note].filter(Boolean).map(esc).join(", ")+'</span></div><div class="end"><span class="chip s1">'+(has(p.fps)?p.fps+" fps":"—")+'</span></div></div>'}).join(""):'<p class="empty">Aucun relevé.</p>');
 return h;
 }
 S.xs="jeux";S.ign=[];S.links=[];S.lastRef=0;S.budget=0;S.subs=[];S.agenda=[];S.chal=null;S.hist=[];S.wlim=0;S.mbps=0;S.gsgoal=0;S.cards=[];S.ps=[];S.trash=[];S.mig={};
@@ -1344,7 +1343,7 @@ async function xJeux(f){const r=await api("achievements",f);if(!r.ok)return err(
 const l=find(r.data,o=>o.titleId&&(o.name||o.titleName));
 if(!l.length)return '<p class="empty">Aucun jeu reconnu dans la réponse. Ouvre l’onglet Diagnostic.</p>';
 return `<h2>${l.length} jeux</h2>`+l.map(g=>{const a=g.achievement||{},p=Math.round(a.progressPercentage||0),n=g.name||g.titleName;
-return `<div class="row">${g.displayImage?`<img class="tile" src="${esc(g.displayImage)}" alt="">`:`<div class="tile">${esc(n.slice(0,2).toUpperCase())}</div>`}<div class="mid"><b>${esc(n)}</b><span class="meta">${a.currentAchievements!=null?a.currentAchievements+" / "+a.totalAchievements+" succès":""}${a.currentGamerscore!=null?" · "+a.currentGamerscore+" / "+a.totalGamerscore+" G":""}</span></div><div class="end"><div class="pb"><u style="width:${p}%"></u></div><span class="meta">${p}%</span></div></div>`}).join("")}
+return `<div class="row">${g.displayImage?`<img class="tile" src="${esc(g.displayImage)}" alt="">`:`<div class="tile">${esc(n.slice(0,2).toUpperCase())}</div>`}<div class="mid"><b>${esc(n)}</b><span class="meta">${a.currentAchievements!=null?a.currentAchievements+" / "+a.totalAchievements+" succès":""}${a.currentGamerscore!=null?", "+a.currentGamerscore+" / "+a.totalGamerscore+" G":""}</span></div><div class="end"><div class="pb"><u style="width:${p}%"></u></div><span class="meta">${p}%</span></div></div>`}).join("")}
 function norm(o,k){const th=o.thumbnails||[],t=th.find(x=>/large/i.test(x.thumbnailType||""))||th[0]||{},u=((k==="img"?o.screenshotUris:o.gameClipUris)||[])[0]||{};
 return{k,title:o.titleName||"",date:o.dateTaken||o.dateRecorded||o.datePublished||"",thumb:t.uri||(k==="img"?u.uri:""),url:u.uri||""}}
 async function xCaps(f){const [a,b]=await Promise.all([api("dvr/screenshots",f),api("dvr/gameclips",f)]);
@@ -1362,9 +1361,9 @@ return h+'<pre class="raw" id="raw" hidden></pre>'}
 function vXbox(f){var subs=[["jeux","Succès"],["caps","Captures"],["diag","Diagnostic"]];
 var hd='<div class="chips">'+subs.map(function(s){return'<button class="chipb'+(S.xs===s[0]?" on":"")+'" data-a="xs" data-v="'+s[0]+'">'+s[1]+'</button>'}).join("")+'</div>';
 return({profil:xProfil,jeux:xJeux,caps:xCaps,diag:xDiag})[S.xs](f).then(function(x){return hd+x+'<div style="margin-top:20px"><button class="ghost" data-a="xr">Actualiser</button></div>'})}
-function vNet(){return'<h2>Réseau et console</h2><p class="meta">GamingHub peut détecter automatiquement ta Xbox lorsqu’elle est allumée et mémoriser les informations nécessaires pour les prochains démarrages.</p><section class="ncard"><div class="top"><b>Ma Xbox</b><span class="chip" id="xboxDetectState">Non configurée</span></div><div class="bar"><input id="nip" inputmode="decimal" autocomplete="off" placeholder="IP locale (facultative) · 192.168.1.20"><button class="ghost" data-a="nets" type="button">Enregistrer l’IP</button></div><div class="bar"><button class="btn" data-a="xdetect" type="button">Détecter ma Xbox</button><span class="meta" id="xdmsg" role="status" aria-live="polite"></span></div><p class="meta">Première configuration : allume la Xbox et garde-la sur le même réseau Wi-Fi que l’appareil qui exécute GamingHub. L’application récupère alors automatiquement son identifiant SmartGlass.</p></section><section class="ncard"><b>Allumer la console</b><p class="meta">Une fois la détection effectuée, utilise ce bouton pour envoyer la commande de démarrage réseau.</p><div class="bar"><button class="btn" data-a="pwr" type="button">Allumer ma Xbox</button><span class="meta" id="pwm" role="status" aria-live="polite"></span></div><p class="meta">Important : cela fonctionne uniquement depuis un appareil connecté au réseau local de la Xbox. Un site hébergé uniquement sur Vercel ne peut pas envoyer directement ce paquet UDP.</p></section><div class="bar"><button class="ghost" data-a="mbps" type="button">Renseigner mon débit (Mbit/s)</button></div><div id="netc"></div><div id="evt"></div>'}
-function startNet(){var tick=function(){fetch("/api/net/events").then(function(r){return r.json()}).then(function(l){var e=$("#evt");if(e)e.innerHTML=l.length?'<h2>Dernières coupures</h2>'+l.slice(-8).reverse().map(function(x){return'<div class="row" style="cursor:default"><div class="mid"><b>'+esc(x.k)+' · '+esc(x.n)+'</b></div><div class="end"><span class="meta">'+esc(x.t)+'</span></div></div>'}).join(""):'<p class="meta">Aucune coupure enregistrée.</p>'}).catch(function(){});fetch("/api/net").then(function(r){return r.json()}).then(drawNet).catch(function(){})};
-fetch("/api/net/config").then(function(r){return r.json()}).then(function(c){var i=$("#nip");if(i&&!i.value)i.value=c.console||"";var st=$("#xboxDetectState");if(st)st.textContent=c.liveid?"Détectée · "+(c.name||"Xbox"):"Non configurée"}).catch(function(){});
+function vNet(){return'<h2>Réseau et console</h2><p class="meta">GamingHub peut détecter automatiquement ta Xbox lorsqu’elle est allumée et mémoriser les informations nécessaires pour les prochains démarrages.</p><section class="ncard"><div class="top"><b>Ma Xbox</b><span class="chip" id="xboxDetectState">Non configurée</span></div><div class="bar"><input id="nip" inputmode="decimal" autocomplete="off" placeholder="IP locale (facultative), ex. 192.168.1.20"><button class="ghost" data-a="nets" type="button">Enregistrer l’IP</button></div><div class="bar"><button class="btn" data-a="xdetect" type="button">Détecter ma Xbox</button><span class="meta" id="xdmsg" role="status" aria-live="polite"></span></div><p class="meta">Première configuration : allume la Xbox et garde-la sur le même réseau Wi-Fi que l’appareil qui exécute GamingHub. L’application récupère alors automatiquement son identifiant SmartGlass.</p></section><section class="ncard"><b>Allumer la console</b><p class="meta">Une fois la détection effectuée, utilise ce bouton pour envoyer la commande de démarrage réseau.</p><div class="bar"><button class="btn" data-a="pwr" type="button">Allumer ma Xbox</button><span class="meta" id="pwm" role="status" aria-live="polite"></span></div><p class="meta">Important : cela fonctionne uniquement depuis un appareil connecté au réseau local de la Xbox. Un site hébergé uniquement sur Vercel ne peut pas envoyer directement ce paquet UDP.</p></section><div class="bar"><button class="ghost" data-a="mbps" type="button">Renseigner mon débit (Mbit/s)</button></div><div id="netc"></div><div id="evt"></div>'}
+function startNet(){var tick=function(){fetch("/api/net/events").then(function(r){return r.json()}).then(function(l){var e=$("#evt");if(e)e.innerHTML=l.length?'<h2>Dernières coupures</h2>'+l.slice(-8).reverse().map(function(x){return'<div class="row" style="cursor:default"><div class="mid"><b>'+esc(x.k)+', '+esc(x.n)+'</b></div><div class="end"><span class="meta">'+esc(x.t)+'</span></div></div>'}).join(""):'<p class="meta">Aucune coupure enregistrée.</p>'}).catch(function(){});fetch("/api/net").then(function(r){return r.json()}).then(drawNet).catch(function(){})};
+fetch("/api/net/config").then(function(r){return r.json()}).then(function(c){var i=$("#nip");if(i&&!i.value)i.value=c.console||"";var st=$("#xboxDetectState");if(st)st.textContent=c.liveid?"Détectée : "+(c.name||"Xbox"):"Non configurée"}).catch(function(){});
 tick();NETT=setInterval(tick,2000)}
 function drawNet(d){var el=$("#netc");if(!el)return;var ns=Object.keys(d.targets||{});
 if(el.dataset.n!==ns.join("|")){el.dataset.n=ns.join("|");el.innerHTML=ns.map(function(n,i){return'<div class="ncard"><div class="top"><b>'+esc(n)+'</b><span class="meta" id="nh'+i+'"></span></div><div class="grid" id="ns'+i+'"></div><canvas id="nc'+i+'" height="90"></canvas></div>'}).join("")}
@@ -1398,7 +1397,7 @@ var el=e.target.closest("[data-a]");if(!el)return;var a=el.dataset.a,d=el.datase
 if(a==="theme-set"){setTheme(d.v);return}
 if(a==="theme"){setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");return}
 if(a==="bud"){var bv=prompt("Budget mensuel jeux + matériel (€), 0 pour désactiver :",S.budget||"");if(bv!==null){S.budget=Math.max(0,Number(String(bv).replace(",","."))||0);persist();draw()}return}
-if(a==="xdetect"){var msg=$("#xdmsg"),btn=el;if(msg)msg.textContent="Recherche sur le réseau local…";btn.disabled=true;fetch("/api/console/discover",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip")?$("#nip").value.trim():""})}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(msg)msg.textContent=x.ok?("Xbox détectée : "+x.data.name+" · "+x.data.console):(x.data.error||"Détection impossible.");var st=$("#xboxDetectState");if(st&&x.ok)st.textContent="Détectée · "+x.data.name}).catch(function(){if(msg)msg.textContent="Erreur réseau pendant la détection."}).finally(function(){btn.disabled=false});return}
+if(a==="xdetect"){var msg=$("#xdmsg"),btn=el;if(msg)msg.textContent="Recherche sur le réseau local…";btn.disabled=true;fetch("/api/console/discover",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip")?$("#nip").value.trim():""})}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(msg)msg.textContent=x.ok?("Xbox détectée : "+x.data.name+", "+x.data.console):(x.data.error||"Détection impossible.");var st=$("#xboxDetectState");if(st&&x.ok)st.textContent="Détectée : "+x.data.name}).catch(function(){if(msg)msg.textContent="Erreur réseau pendant la détection."}).finally(function(){btn.disabled=false});return}
 if(a==="pwr"){var status=$("#pwm");if(status)status.textContent="Envoi de la commande…";fetch("/api/console/on",{method:"POST"}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(status)status.textContent=x.ok?"Commande envoyée. Attends quelques secondes.":(x.data.error||"Impossible d’allumer la console.")}).catch(function(){if(status)status.textContent="Erreur réseau : vérifie que GamingHub fonctionne sur le même réseau que la Xbox."});return}
 if(a==="gv"){S.gv=!S.gv;draw();return}
 if(a==="batch"){$("#dlg").innerHTML='<h3>Importer une liste</h3><p class="meta">Un titre par ligne.</p><textarea id="bt" rows="8"></textarea><div class="acts"><span style="flex:1"></span><button class="ghost" data-a="close">Annuler</button><button class="btn" data-a="batchok">Ajouter</button></div>';$("#dlg").showModal();return}
@@ -1426,7 +1425,7 @@ fetch("/api/link",{method:"POST",headers:JH,body:JSON.stringify({url:w.url})}).t
 if(!ws.length){el.textContent="Aucun lien";return}nx();return}
 if(a==="xs"){S.xs=d.v;draw();return}
 if(a==="xr"){draw(true);return}
-if(a==="xcap"){var c=CAPS[+d.i];$("#dlg").classList.add("wide");$("#dlg").innerHTML=(c.k==="img"?'<img src="'+esc(c.url)+'" style="width:100%;display:block" alt="">':'<video controls playsinline style="width:100%" src="'+esc(c.url)+'" poster="'+esc(c.thumb)+'"></video>')+'<p class="meta">'+esc(c.title)+' · '+esc(c.date)+'</p><div class="acts"><span style="flex:1"></span><button class="btn" data-a="close">Fermer</button></div>';$("#dlg").showModal();return}
+if(a==="xcap"){var c=CAPS[+d.i];$("#dlg").classList.add("wide");$("#dlg").innerHTML=(c.k==="img"?'<img src="'+esc(c.url)+'" style="width:100%;display:block" alt="">':'<video controls playsinline style="width:100%" src="'+esc(c.url)+'" poster="'+esc(c.thumb)+'"></video>')+'<p class="meta">'+esc(c.title)+', '+esc(c.date)+'</p><div class="acts"><span style="flex:1"></span><button class="btn" data-a="close">Fermer</button></div>';$("#dlg").showModal();return}
 if(a==="xraw"){var rw=$("#raw");rw.hidden=false;rw.textContent=JSON.stringify(RAW[d.raw],null,1).slice(0,4000);return}
 if(a==="nets"){fetch("/api/net/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip").value.trim()})}).then(function(r){el.textContent=r.ok?"Enregistré ✓":"Adresse invalide"});return}
 if(a==="none")return;
