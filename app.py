@@ -346,7 +346,7 @@ def targets():
     t = {}
     c = read_json(NET_FILE, {}).get("console", "")
     if c and HOST_RE.match(c):
-        t["Xbox (réseau local)"] = c
+        t[XBOX_NAME] = c
     t.update(DEFAULT_TARGETS)
     return t
 
@@ -365,18 +365,31 @@ def ping(host):
 
 
 EVENTS_FILE = os.path.join(HERE, "events.json")
-EVENTS = [] if USE_PG else read_json(EVENTS_FILE, [])
 FAILS = {}
+XBOX_NAME = "Xbox (réseau local)"
 
 
-def log_event(name, v):
-    f = FAILS.get(name, 0)
-    FAILS[name] = f + 1 if v is None else 0
+def log_event(folder, name, v):
+    """Journal des coupures, rangé dans le dossier de chaque compte (utilisable hors requête)."""
+    key = (folder, name)
+    f = FAILS.get(key, 0)
+    FAILS[key] = f + 1 if v is None else 0
     kind = "Coupure" if v is None and f + 1 == 2 else "Retour" if v is not None and f >= 2 else None
-    if kind:
-        EVENTS.append({"t": time.strftime("%d/%m %H:%M:%S"), "n": name, "k": kind})
-        del EVENTS[:-50]
-        write_json(EVENTS_FILE, EVENTS)
+    if not kind:
+        return
+    path = os.path.join(folder, "events.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            ev = json.load(fh)
+    except (OSError, ValueError):
+        ev = []
+    ev.append({"t": time.strftime("%d/%m %H:%M:%S"), "n": name, "k": kind})
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(ev[-50:], fh, ensure_ascii=False)
+    except OSError:
+        pass
 
 
 @app.route("/api/net/events")
@@ -384,15 +397,47 @@ def net_events():
     return jsonify(read_json(EVENTS_FILE, []))
 
 
+def account_folders():
+    """Dossiers de données : l'ancien dossier racine (s'il a un net.json) + un dossier par compte."""
+    folders = [HERE] if os.path.exists(NET_FILE) else []
+    base = os.path.join(HERE, "users_data")
+    try:
+        folders += [os.path.join(base, d) for d in sorted(os.listdir(base)) if os.path.isdir(os.path.join(base, d))]
+    except OSError:
+        pass
+    return folders
+
+
+def folder_console(folder):
+    try:
+        with open(os.path.join(folder, "net.json"), encoding="utf-8") as f:
+            c = (json.load(f).get("console") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return c if c and HOST_RE.match(c) else ""
+
+
 def monitor():
+    # Le thread n'a pas de session : il doit lire l'adresse de la Xbox dans le dossier de chaque compte.
     while True:
-        for name, host in targets().items():
+        plan = {}
+        for folder in account_folders():
+            t = dict(DEFAULT_TARGETS)
+            c = folder_console(folder)
+            if c:
+                t[XBOX_NAME] = c
+            plan[folder] = t
+        results = {}
+        for host in {h for t in plan.values() for h in t.values()} | set(DEFAULT_TARGETS.values()):
             v = ping(host)
+            results[host] = v
             with LOCK:
-                s = SAMPLES.setdefault(name, [])
+                s = SAMPLES.setdefault(host, [])
                 s.append(v)
                 del s[:-60]
-            log_event(name, v)
+        for folder, t in plan.items():
+            for name, host in t.items():
+                log_event(folder, name, results[host])
         time.sleep(1)
 
 
@@ -401,7 +446,7 @@ def net():
     out = {}
     with LOCK:
         for name, host in targets().items():
-            s = list(SAMPLES.get(name, []))
+            s = list(SAMPLES.get(host, []))
             ok = [x for x in s if x is not None]
             w = ok[-30:]
             jit = round(sum(abs(a - b) for a, b in zip(w[1:], w[:-1])) / (len(w) - 1), 1) if len(w) > 1 else None
@@ -712,6 +757,7 @@ def console_discover():
     packet = struct.pack(">HHH", 0xDD00, len(payload), 0) + payload
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     found = None
+    seen = False
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.settimeout(0.35)
@@ -729,6 +775,8 @@ def console_discover():
                 data, peer = sock.recvfrom(8192)
             except socket.timeout:
                 continue
+            if target and peer[0] == target:
+                seen = True
             result = _parse_smartglass_discovery(data, peer[0])
             if result and (not target or result["console"] == target):
                 found = result
@@ -738,6 +786,17 @@ def console_discover():
     finally:
         sock.close()
     if not found:
+        reachable = bool(target) and ping(target) is not None
+        if seen or reachable:
+            c = read_json(NET_FILE, {})
+            write_json(NET_FILE, {"console": target, "liveid": c.get("liveid", ""), "name": c.get("name", "Xbox")})
+            if seen:
+                w = "La Xbox répond, mais son identifiant n’a pas pu être lu. L’adresse est enregistrée : le graphique réseau fonctionne, pas encore l’allumage à distance."
+            else:
+                w = "La Xbox répond au ping mais pas à SmartGlass. L’adresse est enregistrée : le graphique réseau fonctionne. Pour la détecter, active les fonctionnalités à distance sur la console et autorise Python dans le pare-feu Windows (réseau privé)."
+            return jsonify(ok=True, console=target, name=c.get("name", "Xbox"), configured=bool(c.get("liveid")), warning=w)
+        if target:
+            return jsonify(error="Aucune réponse de cette adresse (ni au ping, ni à SmartGlass). Vérifie l’IP dans les paramètres réseau de la Xbox et qu’elle est allumée."), 404
         return jsonify(error="Aucune Xbox détectée. Vérifie qu’elle est allumée, que SmartGlass est autorisé et que ton appareil est sur le même Wi-Fi/réseau."), 404
     write_json(NET_FILE, {"console": found["console"], "liveid": found["liveid"], "name": found["name"]})
     return jsonify(ok=True, console=found["console"], name=found["name"], configured=True)
@@ -1397,7 +1456,7 @@ var el=e.target.closest("[data-a]");if(!el)return;var a=el.dataset.a,d=el.datase
 if(a==="theme-set"){setTheme(d.v);return}
 if(a==="theme"){setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");return}
 if(a==="bud"){var bv=prompt("Budget mensuel jeux + matériel (€), 0 pour désactiver :",S.budget||"");if(bv!==null){S.budget=Math.max(0,Number(String(bv).replace(",","."))||0);persist();draw()}return}
-if(a==="xdetect"){var msg=$("#xdmsg"),btn=el;if(msg)msg.textContent="Recherche sur le réseau local…";btn.disabled=true;fetch("/api/console/discover",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip")?$("#nip").value.trim():""})}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(msg)msg.textContent=x.ok?("Xbox détectée : "+x.data.name+", "+x.data.console):(x.data.error||"Détection impossible.");var st=$("#xboxDetectState");if(st&&x.ok)st.textContent="Détectée : "+x.data.name}).catch(function(){if(msg)msg.textContent="Erreur réseau pendant la détection."}).finally(function(){btn.disabled=false});return}
+if(a==="xdetect"){var msg=$("#xdmsg"),btn=el;if(msg)msg.textContent="Recherche sur le réseau local…";btn.disabled=true;fetch("/api/console/discover",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({console:$("#nip")?$("#nip").value.trim():""})}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(msg)msg.textContent=x.ok?(x.data.warning||("Xbox détectée : "+x.data.name+", "+x.data.console)):(x.data.error||"Détection impossible.");var st=$("#xboxDetectState");if(st&&x.ok)st.textContent="Détectée : "+x.data.name}).catch(function(){if(msg)msg.textContent="Erreur réseau pendant la détection."}).finally(function(){btn.disabled=false});return}
 if(a==="pwr"){var status=$("#pwm");if(status)status.textContent="Envoi de la commande…";fetch("/api/console/on",{method:"POST"}).then(function(r){return r.json().then(function(x){return{ok:r.ok,data:x}})}).then(function(x){if(status)status.textContent=x.ok?"Commande envoyée. Attends quelques secondes.":(x.data.error||"Impossible d’allumer la console.")}).catch(function(){if(status)status.textContent="Erreur réseau : vérifie que GamingHub fonctionne sur le même réseau que la Xbox."});return}
 if(a==="gv"){S.gv=!S.gv;draw();return}
 if(a==="batch"){$("#dlg").innerHTML='<h3>Importer une liste</h3><p class="meta">Un titre par ligne.</p><textarea id="bt" rows="8"></textarea><div class="acts"><span style="flex:1"></span><button class="ghost" data-a="close">Annuler</button><button class="btn" data-a="batchok">Ajouter</button></div>';$("#dlg").showModal();return}
